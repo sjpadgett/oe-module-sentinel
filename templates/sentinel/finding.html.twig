@@ -1,0 +1,185 @@
+{#
+ # Clinical Safety Sentinel
+ #
+ # @package   OpenEMR
+ # @link      https://www.open-emr.org
+ # @author    Jerry Padgett <sjpadgett@gmail.com>
+ # @copyright Copyright (c) 2026 Jerry Padgett <sjpadgett@gmail.com>
+ # @license   https://github.com/openemr/openemr/blob/master/LICENSE GNU General Public License 3
+ #}
+{% extends "sentinel/layout.html.twig" %}
+{% macro choose(name, cases, selected) %}
+    <select name="{{ name|attr }}" class="form-control form-control-sm">
+        <option value="">{{ "Choose"|xlt }}</option>
+        {% for c in cases %}<option value="{{ c.value|attr }}"{{ selected == c.value ? ' selected' : '' }}>{{ c.label|xlt }}</option>{% endfor %}
+    </select>
+{% endmacro %}
+{% import _self as ui %}
+{% block content %}
+{% set r = f.effectiveRisk %}
+<div class="d-flex justify-content-between align-items-start">
+    <div>
+        <h4 class="mb-1">SEN-{{ f.id|text }} &middot; {{ f.title|text }}</h4>
+        <div class="text-muted">
+            {{ f.hazardArea|text }} &middot; {{ "Rule"|xlt }} {{ f.ruleId|text }} v{{ f.ruleVersion|text }} ({{ f.rulepack|text }})
+            {% if f.reopensFindingId %}&middot; {{ "Re-opens"|xlt }} <a href="{{ self|attr }}?action=finding&id={{ f.reopensFindingId|attr_url }}">SEN-{{ f.reopensFindingId|text }}</a>{% endif %}
+        </div>
+    </div>
+    <div class="text-right">
+        <span class="badge badge-{{ f.state.value == 'signed_off' ? 'success' : 'primary' }} p-2">{{ f.state.label|xlt }}</span>
+        {% if r %}<span class="sen-rating sen-r{{ r|attr }} ml-1">{{ r|text }}</span>{% endif %}
+        {% if f.dueAt %}<div class="small mt-1">{{ "Due"|xlt }} {{ f.dueAt|text }}</div>{% endif %}
+    </div>
+</div>
+
+{% if errors %}
+    <div class="alert alert-danger mt-3">{% for e in errors %}<div>{{ e|xlt }}</div>{% endfor %}</div>
+{% endif %}
+
+<div class="row mt-3">
+<div class="col-lg-6">
+    <h5>{{ "The change"|xlt }}</h5>
+    {% if change %}
+        <table class="table table-sm">
+            <tr><th style="width:30%">{{ "What"|xlt }}</th><td>{{ f.source.label|xlt }} <code>{{ f.itemKey|text }}</code> {{ change.kind|text }}</td></tr>
+            <tr><th>{{ "Detected"|xlt }}</th><td>{{ change.detected_at|text }}</td></tr>
+            <tr><th>{{ "Made by"|xlt }}</th><td>
+                {% if change.actor_user_id %}{{ (users[change.actor_user_id] ?? change.actor_user_id)|text }} <small class="text-muted">({{ "from the audit log"|xlt }})</small>
+                {% elseif change.attribution == 'upgrade' %}{{ "OpenEMR upgrade"|xlt }}
+                {% elseif change.attribution == 'import' %}{{ "Terminology import"|xlt }}
+                {% else %}<span class="text-muted">{{ "Not known"|xlt }}</span>{% endif %}
+            </td></tr>
+        </table>
+        {% if change.before is not null or change.after is not null %}
+            <table class="table table-sm table-bordered sen-diff">
+                <thead><tr><th>{{ "Field"|xlt }}</th><th>{{ "Before"|xlt }}</th><th>{{ "After"|xlt }}</th></tr></thead>
+                {% set fields = ((change.before ?? {})|keys|merge((change.after ?? {})|keys))|reduce((carry, v) => v in carry ? carry : carry|merge([v]), []) %}
+                {% for field in fields %}
+                    <tr class="{{ field in change.changed_fields ? 'sen-changed' : '' }}">
+                        <td>{{ field|text }}</td>
+                        <td>{{ (change.before[field] ?? '')|text }}</td>
+                        <td>{{ (change.after[field] ?? '')|text }}</td>
+                    </tr>
+                {% endfor %}
+            </table>
+        {% else %}
+            <p class="small text-muted">{{ "Code file: only its fingerprint is stored. Compare the file with the previous release to see the change."|xlt }}</p>
+        {% endif %}
+    {% endif %}
+
+    <h5 class="mt-4">{{ "Hazard log entry"|xlt }}</h5>
+    <table class="table table-sm">
+        <tr><th style="width:30%">{{ "Hazard"|xlt }}</th><td>{{ f.hazard|text }}</td></tr>
+        <tr><th>{{ "Cause"|xlt }}</th><td>{{ f.cause|text }}</td></tr>
+        <tr><th>{{ "Effect"|xlt }}</th><td>{{ f.effect|text }}</td></tr>
+        <tr><th>{{ "Possible harm"|xlt }}</th><td>{{ f.harm|text }}</td></tr>
+        <tr><th>{{ "Existing controls"|xlt }}</th><td>{{ f.existingControls|text }}</td></tr>
+        <tr><th>{{ "Initial risk"|xlt }}</th><td>{% if f.riskInitial %}{{ f.severity.label|xlt }} &times; {{ f.likelihood.label|xlt }} = <span class="sen-rating sen-r{{ f.riskInitial|attr }}">{{ f.riskInitial|text }}</span>{% endif %}</td></tr>
+        <tr><th>{{ "Residual risk"|xlt }}</th><td>{% if f.riskResidual %}{{ f.residualSeverity.label|xlt }} &times; {{ f.residualLikelihood.label|xlt }} = <span class="sen-rating sen-r{{ f.riskResidual|attr }}">{{ f.riskResidual|text }}</span>{% endif %}</td></tr>
+        {% if f.justification %}<tr><th>{{ "Justification"|xlt }}</th><td>{{ f.justification|text }}</td></tr>{% endif %}
+        {% if f.notHazardReason %}<tr><th>{{ "Not a hazard because"|xlt }}</th><td>{{ f.notHazardReason|text }}</td></tr>{% endif %}
+        {% if f.safetyCaseRef %}<tr><th>{{ "Safety case reference"|xlt }}</th><td>{{ f.safetyCaseRef|text }}</td></tr>{% endif %}
+        {% if f.signedOffAt %}<tr><th>{{ "Signed off"|xlt }}</th><td>{{ (users[f.signedOffBy] ?? f.signedOffBy)|text }}, {{ "registration"|xlt }} {{ f.signoffRegistration|text }}, {{ f.signedOffAt|text }}</td></tr>{% endif %}
+    </table>
+
+    <h5 class="mt-4">{{ "Controls"|xlt }}</h5>
+    {% for c in controls %}
+        <div class="border-left pl-2 mb-2"><strong>{{ c.type|capitalize|xlt }}</strong>: {{ c.description|text }}
+            {% if c.owner %}<span class="text-muted">&middot; {{ "Owner"|xlt }} {{ c.owner|text }}</span>{% endif %}
+            {% if c.evidence %}<div class="small">{{ "Evidence"|xlt }}: {{ c.evidence|text }}</div>{% endif %}
+        </div>
+    {% else %}
+        <p class="text-muted">{{ "No controls added yet."|xlt }}</p>
+    {% endfor %}
+    {% if can_review and f.state.value != 'signed_off' %}
+        <form method="post" action="{{ self|attr }}?action=add_control" class="card card-body bg-light">
+            <input type="hidden" name="csrf_token_form" value="{{ csrf|attr }}">
+            <input type="hidden" name="id" value="{{ f.id|attr }}">
+            <div class="form-row">
+                <div class="col-md-4"><label class="small">{{ "Type"|xlt }}</label>
+                    <select name="control_type" class="form-control form-control-sm">{% for t in control_types %}<option value="{{ t.value|attr }}">{{ t.label|xlt }}</option>{% endfor %}</select></div>
+                <div class="col-md-8"><label class="small">{{ "Owner"|xlt }}</label><input name="owner" class="form-control form-control-sm"></div>
+            </div>
+            <label class="small mt-2">{{ "Control"|xlt }}</label><textarea name="description" rows="2" class="form-control form-control-sm"></textarea>
+            <label class="small mt-2">{{ "Evidence it is in place"|xlt }}</label><input name="evidence" class="form-control form-control-sm">
+            <div><button class="btn btn-sm btn-secondary mt-2">{{ "Add control"|xlt }}</button></div>
+        </form>
+    {% endif %}
+</div>
+
+<div class="col-lg-6">
+    {% if can_review and next %}
+    <h5>{{ "Next step"|xlt }}</h5>
+    {% for target in next %}
+    <form method="post" action="{{ self|attr }}?action=transition" class="card card-body mb-3">
+        <input type="hidden" name="csrf_token_form" value="{{ csrf|attr }}">
+        <input type="hidden" name="id" value="{{ f.id|attr }}">
+        <input type="hidden" name="target" value="{{ target.value|attr }}">
+        <h6>{{ target.label|xlt }}</h6>
+        {% if target.value == 'assessed' %}
+            {% for field, label in {"hazard": "Hazard", "cause": "Cause", "effect": "Effect", "harm": "Possible harm", "existing_controls": "Existing controls"} %}
+                <label class="small mb-0">{{ label|xlt }}</label>
+                <textarea name="{{ field|attr }}" rows="2" class="form-control form-control-sm mb-2">{{ (old[field] ?? (field == 'hazard' ? f.hazard : ''))|text }}</textarea>
+            {% endfor %}
+            <div class="form-row">
+                <div class="col"><label class="small mb-0">{{ "Severity"|xlt }}</label>{{ ui.choose('severity', severities, old.severity ?? f.suggestedSeverity.value) }}</div>
+                <div class="col"><label class="small mb-0">{{ "Likelihood"|xlt }}</label>{{ ui.choose('likelihood', likelihoods, old.likelihood ?? '') }}</div>
+            </div>
+            <label class="small mb-0 mt-2">{{ "Safety case reference (optional)"|xlt }}</label>
+            <input name="safety_case_ref" class="form-control form-control-sm" value="{{ (old.safety_case_ref ?? '')|attr }}">
+        {% elseif target.value == 'not_hazard' %}
+            <label class="small mb-0">{{ "Why this change is not a clinical hazard"|xlt }}</label>
+            <textarea name="not_hazard_reason" rows="2" class="form-control form-control-sm">{{ (old.not_hazard_reason ?? '')|text }}</textarea>
+        {% elseif target.value == 'mitigated' %}
+            <p class="small text-muted mb-1">{{ "Rate the risk again with the added controls in place."|xlt }}</p>
+            <div class="form-row">
+                <div class="col"><label class="small mb-0">{{ "Residual severity"|xlt }}</label>{{ ui.choose('residual_severity', severities, old.residual_severity ?? '') }}</div>
+                <div class="col"><label class="small mb-0">{{ "Residual likelihood"|xlt }}</label>{{ ui.choose('residual_likelihood', likelihoods, old.residual_likelihood ?? '') }}</div>
+            </div>
+        {% elseif target.value == 'accepted' %}
+            <label class="small mb-0">{{ "Justification (required for a rating of 3)"|xlt }}</label>
+            <textarea name="justification" rows="2" class="form-control form-control-sm">{{ (old.justification ?? '')|text }}</textarea>
+        {% elseif target.value == 'signed_off' %}
+            {% if f.state.value == 'mitigated' and r == 3 %}
+                <label class="small mb-0">{{ "Justification (required for a rating of 3)"|xlt }}</label>
+                <textarea name="justification" rows="2" class="form-control form-control-sm mb-2">{{ (old.justification ?? '')|text }}</textarea>
+            {% endif %}
+            <div class="form-row">
+                <div class="col"><label class="small mb-0">{{ "Professional registration number"|xlt }}</label><input name="registration" class="form-control form-control-sm" value="{{ (old.registration ?? cso_registration)|attr }}"></div>
+                <div class="col"><label class="small mb-0">{{ "Your password"|xlt }}</label><input type="password" name="password" autocomplete="current-password" class="form-control form-control-sm"></div>
+            </div>
+            {% if not can_signoff %}<p class="small text-danger mt-1 mb-0">{{ "You do not have Sentinel sign-off permission."|xlt }}</p>{% endif %}
+        {% endif %}
+        <label class="small mb-0 mt-2">{{ "Comment (optional)"|xlt }}</label>
+        <input name="comment" class="form-control form-control-sm">
+        <div><button class="btn btn-sm btn-primary mt-2">{{ target.label|xlt }}</button></div>
+    </form>
+    {% endfor %}
+    {% endif %}
+
+    <h6>{{ "Risk matrix"|xlt }}</h6>
+    <table class="table table-sm table-bordered text-center small">
+        <tr><th class="text-left">{{ "Likelihood / Severity"|xlt }}</th>{% for s in severities %}<th>{{ s.label|xlt }}</th>{% endfor %}</tr>
+        {% for row in matrix %}
+            <tr><th class="text-left">{{ row.likelihood.label|xlt }}</th>{% for v in row.ratings %}<td class="sen-r{{ v|attr }}">{{ v|text }}</td>{% endfor %}</tr>
+        {% endfor %}
+    </table>
+    <p class="small text-muted">{{ "1-2 acceptable. 3 undesirable: accept only with a written reason. 4-5 unacceptable: controls needed before use."|xlt }}</p>
+
+    <h5 class="mt-4">{{ "History"|xlt }}
+        {% if chain_ok %}<span class="badge badge-success">{{ "Hash chain intact"|xlt }}</span>{% else %}<span class="badge badge-danger">{{ "Hash chain broken"|xlt }}</span>{% endif %}
+    </h5>
+    <table class="table table-sm small">
+        {% for e in events %}
+            <tr>
+                <td style="white-space:nowrap">{{ e.at|text }}</td>
+                <td>{{ e.from ? e.from|text ~ ' → ' : '' }}{{ e.to|text }}{% if e.payload.fields.event is defined %} <em>({{ e.payload.fields.event|text }})</em>{% endif %}
+                    {% if e.payload.fields.comment is defined and e.payload.fields.comment %}<div>{{ e.payload.fields.comment|text }}</div>{% endif %}</td>
+                <td>{{ e.user_id ? (users[e.user_id] ?? e.user_id)|text : 'Sentinel'|xlt }}</td>
+                <td class="sen-hash" title="{{ e.hash|attr }}">{{ e.hash|slice(0, 12)|text }}</td>
+            </tr>
+        {% endfor %}
+    </table>
+</div>
+</div>
+{% endblock %}

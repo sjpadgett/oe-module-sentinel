@@ -1,0 +1,586 @@
+<?php
+
+/**
+ * Web screens for Sentinel: overview, review queue, findings, readiness,
+ * rule packs, scans, reports and settings.
+ *
+ * @package   OpenEMR
+ * @link      https://www.open-emr.org
+ * @author    Jerry Padgett <sjpadgett@gmail.com>
+ * @copyright Copyright (c) 2026 Jerry Padgett <sjpadgett@gmail.com>
+ * @license   https://github.com/openemr/openemr/blob/master/LICENSE GNU General Public License 3
+ */
+
+declare(strict_types=1);
+
+namespace OpenEMR\Modules\Sentinel\Controller;
+
+use OpenEMR\Common\Acl\AclMain;
+use OpenEMR\Common\Auth\AuthUtils;
+use OpenEMR\Common\Csrf\CsrfUtils;
+use OpenEMR\Common\Database\QueryUtils;
+use OpenEMR\Modules\Sentinel\Container;
+use OpenEMR\Modules\Sentinel\Domain\ControlType;
+use OpenEMR\Modules\Sentinel\Domain\FindingState;
+use OpenEMR\Modules\Sentinel\Domain\Likelihood;
+use OpenEMR\Modules\Sentinel\Domain\ModeId;
+use OpenEMR\Modules\Sentinel\Domain\ScanTrigger;
+use OpenEMR\Modules\Sentinel\Domain\Severity;
+use OpenEMR\Modules\Sentinel\Modes\Readiness\CheckMethod;
+use OpenEMR\Modules\Sentinel\Modes\Readiness\CheckStatus;
+use OpenEMR\Modules\Sentinel\Scan\Scanner\RowValue;
+use OpenEMR\Modules\Sentinel\Workflow\HashChain;
+use OpenEMR\Modules\Sentinel\Workflow\RiskMatrix;
+use OpenEMR\Modules\Sentinel\Workflow\TransitionRequest;
+use Symfony\Component\HttpFoundation\RedirectResponse;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpFoundation\Session\SessionInterface;
+
+final readonly class SentinelController
+{
+    private const OPEN_STATES = [FindingState::Open, FindingState::Assessed, FindingState::Mitigated, FindingState::Accepted, FindingState::NotHazard];
+
+    public function __construct(
+        private Container $c,
+        private SessionInterface $session,
+    ) {
+    }
+
+    public function handle(Request $request): Response
+    {
+        if (!$this->can('view')) {
+            return new Response($this->c->twig()->render('sentinel/denied.html.twig', $this->base('')), Response::HTTP_FORBIDDEN);
+        }
+        $action = $request->query->getString('action', 'overview');
+        if ($request->isMethod('POST')) {
+            if (!CsrfUtils::verifyCsrfToken($request->request->getString('csrf_token_form'), $this->session)) {
+                return new Response('', Response::HTTP_FORBIDDEN);
+            }
+            return match ($action) {
+                'transition' => $this->transition($request),
+                'add_control' => $this->addControl($request),
+                'scan_now' => $this->scanNow(),
+                'run_readiness' => $this->runReadiness(),
+                'attest' => $this->attest($request),
+                'approve_pack' => $this->approvePack($request),
+                'sign_report' => $this->signReport($request),
+                'save_settings' => $this->saveSettings($request),
+                default => new Response('', Response::HTTP_NOT_FOUND),
+            };
+        }
+        return match ($action) {
+            'findings' => $this->findingsList($request),
+            'finding' => $this->finding($request),
+            'readiness' => $this->readiness(),
+            'rules' => $this->rules(),
+            'scans' => $this->scans(),
+            'reports' => $this->reportsPage(),
+            'hazard_log' => $this->hazardLogCsv(),
+            'safety_report' => $this->safetyReport($request),
+            'settings' => $this->settings(),
+            default => $this->overview(),
+        };
+    }
+
+    private function overview(): Response
+    {
+        $counts = [];
+        foreach (RowValue::rows(QueryUtils::fetchRecords('SELECT `state`, COUNT(*) AS `n` FROM `mod_sentinel_finding` GROUP BY `state`')) as $row) {
+            $counts[RowValue::get($row, 'state') ?? ''] = (int) (RowValue::get($row, 'n') ?? '0');
+        }
+        $now = $this->now();
+        $overdue = QueryUtils::fetchSingleValue(
+            'SELECT COUNT(*) AS `n` FROM `mod_sentinel_finding` WHERE `state` <> ? AND `due_at` < ?',
+            'n',
+            [FindingState::SignedOff->value, $now],
+        );
+        $high = QueryUtils::fetchSingleValue(
+            'SELECT COUNT(*) AS `n` FROM `mod_sentinel_finding` WHERE `state` <> ? AND COALESCE(`risk_residual`, `risk_initial`) >= 4',
+            'n',
+            [FindingState::SignedOff->value],
+        );
+        $lastScan = RowValue::rows(QueryUtils::fetchRecords('SELECT * FROM `mod_sentinel_scan` ORDER BY `id` DESC LIMIT 1'));
+        $readiness = [];
+        foreach ($this->c->modes() as $mode) {
+            $byStatus = [];
+            foreach (RowValue::rows(QueryUtils::fetchRecords('SELECT `status`, COUNT(*) AS `n` FROM `mod_sentinel_check_result` WHERE `mode` = ? GROUP BY `status`', [$mode->id()->value])) as $row) {
+                $byStatus[RowValue::get($row, 'status') ?? ''] = (int) (RowValue::get($row, 'n') ?? '0');
+            }
+            $readiness[] = ['mode' => $mode->id()->label(), 'standards' => $mode->standards(), 'by_status' => $byStatus, 'checks' => count($mode->readinessChecks())];
+        }
+        $packs = $this->c->rulePacks()->all();
+        $approved = array_filter($packs, fn ($p): bool => $this->c->rulePacks()->approval($p) !== null);
+        return $this->render('sentinel/overview.html.twig', [
+            'counts' => $counts,
+            'open_total' => array_sum(array_intersect_key($counts, array_flip(array_map(static fn (FindingState $s): string => $s->value, self::OPEN_STATES)))),
+            'overdue' => is_numeric($overdue) ? (int) $overdue : 0,
+            'high' => is_numeric($high) ? (int) $high : 0,
+            'last_scan' => $lastScan === [] ? null : RowValue::pick($lastScan[0], ['started_at', 'trigger_kind', 'status', 'items_scanned', 'changes_found', 'findings_raised']),
+            'readiness' => $readiness,
+            'packs_total' => count($packs),
+            'packs_approved' => count($approved),
+            'cso_set' => $this->c->settings()->csoUserId() !== null,
+            'states' => FindingState::cases(),
+        ], 'overview');
+    }
+
+    private function findingsList(Request $request): Response
+    {
+        $stateParam = $request->query->getString('state', 'open');
+        $states = match ($stateParam) {
+            'all' => [],
+            'open' => self::OPEN_STATES,
+            default => FindingState::tryFrom($stateParam) === null ? [] : [FindingState::from($stateParam)],
+        };
+        $area = $request->query->getString('area');
+        $findings = $this->c->findings()->list($states, $area === '' ? null : $area);
+        $areas = QueryUtils::fetchTableColumn('SELECT DISTINCT `hazard_area` FROM `mod_sentinel_finding` ORDER BY `hazard_area`', 'hazard_area');
+        return $this->render('sentinel/findings.html.twig', [
+            'findings' => $findings,
+            'state' => $stateParam,
+            'area' => $area,
+            'areas' => array_values(array_filter($areas, is_string(...))),
+            'states' => FindingState::cases(),
+            'now' => $this->now(),
+        ], 'findings');
+    }
+
+    /**
+     * @param list<string> $errors
+     */
+    private function finding(Request $request, array $errors = []): Response
+    {
+        $id = $request->query->getInt('id', $request->request->getInt('id'));
+        $finding = $this->c->findings()->get($id);
+        if ($finding === null) {
+            return new Response($this->c->twig()->render('sentinel/missing.html.twig', $this->base('findings')), Response::HTTP_NOT_FOUND);
+        }
+        $events = $this->c->findings()->events($id);
+        $change = $this->c->findings()->change($finding->changeId);
+        $userIds = array_filter([...array_column($events, 'user_id'), $change['actor_user_id'] ?? null, $finding->signedOffBy], static fn ($id): bool => $id !== null);
+        return $this->render('sentinel/finding.html.twig', [
+            'f' => $finding,
+            'change' => $change,
+            'controls' => $this->c->findings()->controls($id),
+            'events' => $events,
+            'chain_ok' => HashChain::verify(array_map(static fn (array $e): array => ['payload' => $e['payload'], 'prev_hash' => $e['prev_hash'], 'hash' => $e['hash']], $events)),
+            'users' => $this->userNames(array_values(array_unique(array_map('intval', $userIds)))),
+            'next' => $finding->state->next(),
+            'severities' => Severity::cases(),
+            'likelihoods' => Likelihood::cases(),
+            'control_types' => ControlType::cases(),
+            'matrix' => RiskMatrix::table(),
+            'errors' => $errors,
+            'can_review' => $this->can('review'),
+            'can_signoff' => $this->can('signoff'),
+            'cso_registration' => $this->c->settings()->csoUserId() === $this->userId() ? $this->c->settings()->csoRegistration() : '',
+            'old' => $request->request->all(),
+        ], 'findings');
+    }
+
+    private function transition(Request $request): Response
+    {
+        $id = $request->request->getInt('id');
+        $finding = $this->c->findings()->get($id);
+        $target = FindingState::tryFrom($request->request->getString('target'));
+        if ($finding === null || $target === null) {
+            return new Response('', Response::HTTP_NOT_FOUND);
+        }
+        if (!$this->can('review')) {
+            return $this->finding($request, ['You do not have permission to review findings.']);
+        }
+        $canSignOff = $this->can('signoff');
+        if ($target === FindingState::SignedOff) {
+            $password = $request->request->getString('password');
+            if (!$canSignOff || !(new AuthUtils())->confirmPassword($this->username(), $password)) {
+                return $this->finding($request, ['Sign-off needs your password and Sentinel sign-off permission.']);
+            }
+        }
+        $text = [];
+        foreach (TransitionRequest::TEXT_FIELDS as $field) {
+            $text[$field] = trim($request->request->getString($field));
+        }
+        $errors = $this->c->findingService()->transition($finding, new TransitionRequest(
+            $target,
+            $this->userId(),
+            $canSignOff,
+            $text,
+            Severity::tryFrom($request->request->getString('severity')),
+            Likelihood::tryFrom($request->request->getString('likelihood')),
+            Severity::tryFrom($request->request->getString('residual_severity')),
+            Likelihood::tryFrom($request->request->getString('residual_likelihood')),
+        ), $this->c->clock()->now());
+        if ($errors !== []) {
+            return $this->finding($request, $errors);
+        }
+        return $this->redirect('finding', ['id' => $id]);
+    }
+
+    private function addControl(Request $request): Response
+    {
+        $id = $request->request->getInt('id');
+        $finding = $this->c->findings()->get($id);
+        $type = ControlType::tryFrom($request->request->getString('control_type'));
+        if ($finding === null || $type === null) {
+            return new Response('', Response::HTTP_NOT_FOUND);
+        }
+        if (!$this->can('review')) {
+            return $this->finding($request, ['You do not have permission to review findings.']);
+        }
+        $errors = $this->c->findingService()->addControl(
+            $finding,
+            $type,
+            trim($request->request->getString('description')),
+            trim($request->request->getString('owner')),
+            trim($request->request->getString('evidence')),
+            $this->userId(),
+            $this->c->clock()->now(),
+        );
+        return $errors === [] ? $this->redirect('finding', ['id' => $id]) : $this->finding($request, $errors);
+    }
+
+    /**
+     * @param list<string> $messages
+     */
+    private function readiness(array $messages = []): Response
+    {
+        $modes = [];
+        foreach ($this->c->modes() as $mode) {
+            $stored = [];
+            foreach (RowValue::rows(QueryUtils::fetchRecords('SELECT * FROM `mod_sentinel_check_result` WHERE `mode` = ?', [$mode->id()->value])) as $row) {
+                $stored[RowValue::get($row, 'check_id') ?? ''] = RowValue::pick($row, ['status', 'detail', 'run_at']);
+            }
+            $checks = [];
+            foreach ($mode->readinessChecks() as $check) {
+                $result = $stored[$check->id] ?? null;
+                $checks[] = [
+                    'check' => $check,
+                    'status' => CheckStatus::tryFrom($result['status'] ?? '') ?? CheckStatus::NotChecked,
+                    'detail' => $result['detail'] ?? 'Not run yet.',
+                    'attestable' => $check->method === CheckMethod::Attest,
+                ];
+            }
+            $modes[] = ['mode' => $mode, 'checks' => $checks, 'last_run' => $this->c->readiness()->lastRun($mode)];
+        }
+        return $this->render('sentinel/readiness.html.twig', [
+            'modes' => $modes,
+            'messages' => $messages,
+            'can_admin' => $this->can('admin'),
+            'can_attest' => $this->can('signoff'),
+        ], 'readiness');
+    }
+
+    private function runReadiness(): Response
+    {
+        if (!$this->can('admin')) {
+            return $this->readiness(['You do not have permission to run readiness checks.']);
+        }
+        foreach ($this->c->modes() as $mode) {
+            $this->c->readiness()->run($mode);
+        }
+        return $this->redirect('readiness');
+    }
+
+    private function attest(Request $request): Response
+    {
+        $mode = ModeId::tryFrom($request->request->getString('mode'));
+        $checkId = $request->request->getString('check_id');
+        $statement = trim($request->request->getString('statement'));
+        $validUntil = \DateTimeImmutable::createFromFormat('!Y-m-d', $request->request->getString('valid_until'));
+        if (!$this->can('signoff')) {
+            return $this->readiness(['Only users with Sentinel sign-off permission can attest.']);
+        }
+        if ($mode === null || $checkId === '' || $statement === '' || $validUntil === false || $validUntil < $this->c->clock()->now()) {
+            return $this->readiness(['An attestation needs a statement and a future expiry date.']);
+        }
+        $this->c->attestations()->add($checkId, $mode, $this->userId(), $statement, trim($request->request->getString('evidence_ref')), $this->c->clock()->now(), $validUntil);
+        $modeObject = $this->c->mode($mode);
+        if ($modeObject !== null) {
+            $this->c->readiness()->run($modeObject);
+        }
+        return $this->redirect('readiness');
+    }
+
+    /**
+     * @param list<string> $messages
+     */
+    private function rules(array $messages = []): Response
+    {
+        $packs = [];
+        $enabled = $this->c->settings()->enabledModes();
+        foreach ($this->c->rulePacks()->all() as $pack) {
+            $approval = $this->c->rulePacks()->approval($pack);
+            $packs[] = [
+                'pack' => $pack,
+                'approval' => $approval,
+                'approver' => $approval === null ? '' : ($this->userNames([$approval['approved_by']])[$approval['approved_by']] ?? ''),
+                'mode_enabled' => in_array($pack->mode, $enabled, true),
+            ];
+        }
+        return $this->render('sentinel/rules.html.twig', [
+            'packs' => $packs,
+            'messages' => $messages,
+            'can_signoff' => $this->can('signoff'),
+            'cso_registration' => $this->c->settings()->csoUserId() === $this->userId() ? $this->c->settings()->csoRegistration() : '',
+        ], 'rules');
+    }
+
+    private function approvePack(Request $request): Response
+    {
+        $pack = $this->c->rulePacks()->find($request->request->getString('pack'));
+        $registration = trim($request->request->getString('registration'));
+        $password = $request->request->getString('password');
+        if ($pack === null) {
+            return new Response('', Response::HTTP_NOT_FOUND);
+        }
+        if (!$this->can('signoff') || $registration === '' || !(new AuthUtils())->confirmPassword($this->username(), $password)) {
+            return $this->rules(['Approving a rule pack needs sign-off permission, your registration number and your password.']);
+        }
+        $this->c->rulePacks()->approve($pack, $this->userId(), $registration, $this->c->clock()->now());
+        return $this->redirect('rules');
+    }
+
+    /**
+     * @param list<string> $messages
+     */
+    private function scans(array $messages = []): Response
+    {
+        return $this->render('sentinel/scans.html.twig', [
+            'scans' => array_map(
+                static fn (array $r): array => RowValue::pick($r, ['id', 'trigger_kind', 'openemr_version', 'started_at', 'finished_at', 'items_scanned', 'scopes_initialised', 'changes_found', 'findings_raised', 'status']),
+                RowValue::rows(QueryUtils::fetchRecords('SELECT * FROM `mod_sentinel_scan` ORDER BY `id` DESC LIMIT 50')),
+            ),
+            'changes' => array_map(
+                static fn (array $r): array => RowValue::pick($r, ['id', 'detected_at', 'source', 'item_key', 'change_kind', 'changed_fields', 'attribution']),
+                RowValue::rows(QueryUtils::fetchRecords('SELECT * FROM `mod_sentinel_change` ORDER BY `id` DESC LIMIT 100')),
+            ),
+            'messages' => $messages,
+            'can_admin' => $this->can('admin'),
+        ], 'scans');
+    }
+
+    private function scanNow(): Response
+    {
+        if (!$this->can('admin')) {
+            return $this->scans(['You do not have permission to run a scan.']);
+        }
+        $summary = $this->c->scanService()->run(ScanTrigger::Manual);
+        if ($summary === null) {
+            return $this->scans(['Another scan is running; try again shortly.']);
+        }
+        return $this->redirect('scans');
+    }
+
+    /**
+     * @param list<string> $messages
+     */
+    private function reportsPage(array $messages = []): Response
+    {
+        $now = $this->c->clock()->now();
+        return $this->render('sentinel/reports.html.twig', [
+            'signed' => $this->c->reports()->signed(),
+            'default_from' => $now->modify('-30 days')->format('Y-m-d'),
+            'default_to' => $now->format('Y-m-d'),
+            'messages' => $messages,
+        ], 'reports');
+    }
+
+    private function hazardLogCsv(): Response
+    {
+        $csv = $this->c->hazardLog()->csv(array_reverse($this->c->findings()->list([], null, 100000)));
+        return new Response($csv, Response::HTTP_OK, [
+            'Content-Type' => 'text/csv; charset=utf-8',
+            'Content-Disposition' => 'attachment; filename="sentinel-hazard-log-' . $this->c->clock()->now()->format('Ymd') . '.csv"',
+        ]);
+    }
+
+    /**
+     * @return array{0: string, 1: string}|null period start and end as SQL datetimes
+     */
+    private function period(Request $request, bool $fromPost = false): ?array
+    {
+        $bag = $fromPost ? $request->request : $request->query;
+        $from = \DateTimeImmutable::createFromFormat('!Y-m-d', $bag->getString('from'));
+        $to = \DateTimeImmutable::createFromFormat('!Y-m-d', $bag->getString('to'));
+        if ($from === false || $to === false || $from > $to) {
+            return null;
+        }
+        return [$from->format('Y-m-d 00:00:00'), $to->format('Y-m-d 23:59:59')];
+    }
+
+    private function safetyReport(Request $request): Response
+    {
+        $period = $this->period($request);
+        if ($period === null) {
+            return $this->reportsPage(['Choose a valid period.']);
+        }
+        $html = $this->renderSafetyReport($period[0], $period[1]);
+        return new Response($html);
+    }
+
+    private function renderSafetyReport(string $from, string $to): string
+    {
+        $findings = $this->c->findings()->createdBetween($from, $to);
+        $rows = [];
+        foreach ($findings as $finding) {
+            $rows[] = ['f' => $finding, 'controls' => $this->c->findings()->controls($finding->id)];
+        }
+        $cso = $this->c->settings()->csoUserId();
+        return $this->c->twig()->render('sentinel/safety_report.html.twig', [
+            'from' => $from,
+            'to' => $to,
+            'version' => $this->c->openemrVersion(),
+            'scans' => $this->c->reports()->scans($from, $to),
+            'change_counts' => $this->c->reports()->changeCounts($from, $to),
+            'rows' => $rows,
+            'cso' => $cso === null ? '' : ($this->userNames([$cso])[$cso] ?? ''),
+            'cso_registration' => $this->c->settings()->csoRegistration(),
+            'users' => $this->userNames(array_values(array_filter(array_map(static fn ($f): int => $f->signedOffBy ?? 0, $findings), static fn (int $id): bool => $id > 0))),
+            'generated_at' => $this->now(),
+            'modes' => array_map(static fn (ModeId $m): string => $m->label(), $this->c->settings()->enabledModes()),
+        ]);
+    }
+
+    private function signReport(Request $request): Response
+    {
+        $period = $this->period($request, true);
+        $registration = trim($request->request->getString('registration'));
+        $password = $request->request->getString('password');
+        if ($period === null) {
+            return $this->reportsPage(['Choose a valid period.']);
+        }
+        if (!$this->can('signoff') || $registration === '' || !(new AuthUtils())->confirmPassword($this->username(), $password)) {
+            return $this->reportsPage(['Signing a report needs sign-off permission, your registration number and your password.']);
+        }
+        $html = $this->renderSafetyReport($period[0], $period[1]);
+        $this->c->reports()->sign('safety_change', $period[0], $period[1], $this->c->openemrVersion(), hash('sha256', $html), $this->userId(), $registration, $this->c->clock()->now());
+        return $this->redirect('reports');
+    }
+
+    /**
+     * @param list<string> $messages
+     */
+    private function settings(array $messages = []): Response
+    {
+        $users = [];
+        foreach (RowValue::rows(QueryUtils::fetchRecords("SELECT `id`, `fname`, `lname`, `username` FROM `users` WHERE `active` = 1 AND `username` IS NOT NULL AND `username` <> '' ORDER BY `lname`, `fname`")) as $row) {
+            $users[] = RowValue::pick($row, ['id', 'fname', 'lname', 'username']);
+        }
+        $s = $this->c->settings();
+        return $this->render('sentinel/settings.html.twig', [
+            'users' => $users,
+            'cso_user_id' => $s->csoUserId(),
+            'cso_registration' => $s->csoRegistration(),
+            'enabled' => array_map(static fn (ModeId $m): string => $m->value, $s->enabledModes()),
+            'modes' => [ModeId::UkEu, ModeId::UsOnc],
+            'due' => ['high' => $s->dueDays('high'), 'medium' => $s->dueDays('medium'), 'low' => $s->dueDays('low')],
+            'messages' => $messages,
+            'can_admin' => $this->can('admin'),
+        ], 'settings');
+    }
+
+    private function saveSettings(Request $request): Response
+    {
+        if (!$this->can('admin')) {
+            return $this->settings(['You do not have permission to change settings.']);
+        }
+        $s = $this->c->settings();
+        $cso = $request->request->getInt('cso_user_id');
+        $s->set('cso_user_id', (string) max(0, $cso));
+        $s->set('cso_registration', trim($request->request->getString('cso_registration')));
+        $modes = [];
+        foreach ($request->request->all('modes') as $value) {
+            $mode = is_string($value) ? ModeId::tryFrom($value) : null;
+            if ($mode !== null) {
+                $modes[] = $mode;
+            }
+        }
+        $s->setEnabledModes($modes);
+        foreach (['high', 'medium', 'low'] as $band) {
+            $days = $request->request->getInt('due_' . $band);
+            if ($days > 0) {
+                $s->set('due_days_' . $band, (string) $days);
+            }
+        }
+        return $this->redirect('settings');
+    }
+
+    /**
+     * @param array<string, mixed> $context
+     */
+    private function render(string $template, array $context, string $nav): Response
+    {
+        return new Response($this->c->twig()->render($template, [...$this->base($nav), ...$context]));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function base(string $nav): array
+    {
+        return [
+            'nav' => $nav,
+            'self' => $this->c->webRoot() . '/public/index.php',
+            'csrf' => CsrfUtils::collectCsrfToken($this->session),
+            'version' => $this->c->openemrVersion(),
+            'enabled_modes' => array_map(static fn (ModeId $m): string => $m->label(), $this->c->settings()->enabledModes()),
+            'perm' => [
+                'review' => $this->can('review'),
+                'signoff' => $this->can('signoff'),
+                'admin' => $this->can('admin'),
+            ],
+        ];
+    }
+
+    /**
+     * @param array<string, int|string> $params
+     */
+    private function redirect(string $action, array $params = []): RedirectResponse
+    {
+        return new RedirectResponse($this->c->webRoot() . '/public/index.php?' . http_build_query(['action' => $action, ...$params]));
+    }
+
+    private function can(string $permission): bool
+    {
+        return AclMain::aclCheckCore('sentinel', $permission);
+    }
+
+    private function userId(): int
+    {
+        $id = $this->session->get('authUserID');
+        return is_numeric($id) ? (int) $id : 0;
+    }
+
+    private function username(): string
+    {
+        $name = $this->session->get('authUser');
+        return is_string($name) ? $name : '';
+    }
+
+    private function now(): string
+    {
+        return $this->c->clock()->now()->format('Y-m-d H:i:s');
+    }
+
+    /**
+     * @param list<int> $ids
+     * @return array<int, string>
+     */
+    private function userNames(array $ids): array
+    {
+        $ids = array_values(array_filter($ids, static fn (int $id): bool => $id > 0));
+        if ($ids === []) {
+            return [];
+        }
+        $out = [];
+        foreach (RowValue::rows(QueryUtils::fetchRecords(
+            'SELECT `id`, `fname`, `lname`, `username` FROM `users` WHERE `id` IN (' . implode(', ', array_fill(0, count($ids), '?')) . ')',
+            $ids,
+        )) as $row) {
+            $name = trim((RowValue::get($row, 'fname') ?? '') . ' ' . (RowValue::get($row, 'lname') ?? ''));
+            $out[(int) (RowValue::get($row, 'id') ?? '0')] = $name !== '' ? $name : (RowValue::get($row, 'username') ?? '');
+        }
+        return $out;
+    }
+}

@@ -1,0 +1,49 @@
+{#
+ # Clinical Safety Sentinel
+ #
+ # @package   OpenEMR
+ # @link      https://www.open-emr.org
+ # @author    Jerry Padgett <sjpadgett@gmail.com>
+ # @copyright Copyright (c) 2026 Jerry Padgett <sjpadgett@gmail.com>
+ # @license   https://github.com/openemr/openemr/blob/master/LICENSE GNU General Public License 3
+ #}
+{% extends "sentinel/layout.html.twig" %}
+{% block content %}
+<form class="form-inline mb-3" method="get" action="{{ self|attr }}">
+    <input type="hidden" name="action" value="findings">
+    <label class="mr-2">{{ "State"|xlt }}</label>
+    <select name="state" class="form-control form-control-sm mr-3" onchange="this.form.submit()">
+        <option value="open"{{ state == 'open' ? ' selected' : '' }}>{{ "Under review"|xlt }}</option>
+        <option value="all"{{ state == 'all' ? ' selected' : '' }}>{{ "All"|xlt }}</option>
+        {% for s in states %}<option value="{{ s.value|attr }}"{{ state == s.value ? ' selected' : '' }}>{{ s.label|xlt }}</option>{% endfor %}
+    </select>
+    <label class="mr-2">{{ "Hazard area"|xlt }}</label>
+    <select name="area" class="form-control form-control-sm" onchange="this.form.submit()">
+        <option value="">{{ "All"|xlt }}</option>
+        {% for a in areas %}<option value="{{ a|attr }}"{{ area == a ? ' selected' : '' }}>{{ a|text }}</option>{% endfor %}
+    </select>
+</form>
+<table class="table table-sm table-hover">
+    <thead><tr>
+        <th>{{ "ID"|xlt }}</th><th>{{ "Finding"|xlt }}</th><th>{{ "Hazard area"|xlt }}</th><th>{{ "State"|xlt }}</th>
+        <th>{{ "Suggested"|xlt }}</th><th>{{ "Rating"|xlt }}</th><th>{{ "Due"|xlt }}</th><th>{{ "Raised"|xlt }}</th>
+    </tr></thead>
+    <tbody>
+    {% for f in findings %}
+        {% set r = f.effectiveRisk %}
+        <tr>
+            <td>SEN-{{ f.id|text }}</td>
+            <td><a href="{{ self|attr }}?action=finding&id={{ f.id|attr_url }}">{{ f.title|text }}</a></td>
+            <td>{{ f.hazardArea|text }}</td>
+            <td>{{ f.state.label|xlt }}</td>
+            <td>{{ f.suggestedSeverity.label|xlt }}</td>
+            <td>{% if r %}<span class="sen-rating sen-r{{ r|attr }}">{{ r|text }}</span>{% endif %}</td>
+            <td class="{{ f.dueAt and f.dueAt < now and f.state.value != 'signed_off' ? 'text-danger font-weight-bold' : '' }}">{{ f.dueAt|text }}</td>
+            <td>{{ f.createdAt|text }}</td>
+        </tr>
+    {% else %}
+        <tr><td colspan="8" class="text-muted">{{ "No findings."|xlt }}</td></tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% endblock %}

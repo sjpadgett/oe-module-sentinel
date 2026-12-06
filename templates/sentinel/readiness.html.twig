@@ -1,0 +1,52 @@
+{#
+ # Clinical Safety Sentinel
+ #
+ # @package   OpenEMR
+ # @link      https://www.open-emr.org
+ # @author    Jerry Padgett <sjpadgett@gmail.com>
+ # @copyright Copyright (c) 2026 Jerry Padgett <sjpadgett@gmail.com>
+ # @license   https://github.com/openemr/openemr/blob/master/LICENSE GNU General Public License 3
+ #}
+{% extends "sentinel/layout.html.twig" %}
+{% block content %}
+{% if can_admin %}
+<form method="post" action="{{ self|attr }}?action=run_readiness" class="mb-3">
+    <input type="hidden" name="csrf_token_form" value="{{ csrf|attr }}">
+    <button class="btn btn-sm btn-primary">{{ "Run checks now"|xlt }}</button>
+    <small class="text-muted ml-2">{{ "Checks also run daily with the scheduled scan."|xlt }}</small>
+</form>
+{% endif %}
+{% for m in modes %}
+    <h4>{{ m.mode.id.label|xlt }}</h4>
+    <p class="text-muted small">{{ m.mode.standards|text }}. {{ "Last run"|xlt }}: {{ (m.last_run ?? 'never')|text }}</p>
+    <table class="table table-sm">
+        <thead><tr><th>{{ "ID"|xlt }}</th><th>{{ "Area"|xlt }}</th><th>{{ "Check"|xlt }}</th><th>{{ "How"|xlt }}</th><th>{{ "Status"|xlt }}</th><th>{{ "Detail"|xlt }}</th></tr></thead>
+        {% for row in m.checks %}
+            <tr>
+                <td>{{ row.check.id|text }}</td>
+                <td>{{ row.check.area|xlt }}</td>
+                <td>{{ row.check.title|xlt }}<div class="small text-muted">{{ row.check.evaluatedBy|text }}</div></td>
+                <td>{{ row.check.method.label|xlt }}</td>
+                <td class="sen-status-{{ row.status.value|attr }} font-weight-bold">{{ row.status.label|xlt }}</td>
+                <td class="small">{{ row.detail|text }}
+                    {% if row.attestable and can_attest %}
+                        <details class="mt-1"><summary>{{ "Attest"|xlt }}</summary>
+                        <form method="post" action="{{ self|attr }}?action=attest" class="mt-1">
+                            <input type="hidden" name="csrf_token_form" value="{{ csrf|attr }}">
+                            <input type="hidden" name="mode" value="{{ m.mode.id.value|attr }}">
+                            <input type="hidden" name="check_id" value="{{ row.check.id|attr }}">
+                            <textarea name="statement" rows="2" class="form-control form-control-sm" placeholder="{{ 'What you confirm, and where the evidence is'|xla }}"></textarea>
+                            <input name="evidence_ref" class="form-control form-control-sm mt-1" placeholder="{{ 'Document reference (optional)'|xla }}">
+                            <label class="small mb-0 mt-1">{{ "Valid until"|xlt }}</label>
+                            <input type="date" name="valid_until" class="form-control form-control-sm">
+                            <button class="btn btn-sm btn-secondary mt-1">{{ "Record attestation"|xlt }}</button>
+                        </form></details>
+                    {% endif %}
+                </td>
+            </tr>
+        {% endfor %}
+    </table>
+{% else %}
+    <p class="text-muted">{{ "No mode with readiness checks is enabled. Enable UK & EU in Settings."|xlt }}</p>
+{% endfor %}
+{% endblock %}

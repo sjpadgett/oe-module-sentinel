@@ -1,0 +1,212 @@
+<?php
+
+/**
+ * Composition root: builds Sentinel's services once per request.
+ *
+ * Business classes take their dependencies through constructors; only this
+ * class and the entry points (public/index.php, the background service and
+ * console commands) know how they are wired.
+ *
+ * @package   OpenEMR
+ * @link      https://www.open-emr.org
+ * @author    Jerry Padgett <sjpadgett@gmail.com>
+ * @copyright Copyright (c) 2026 Jerry Padgett <sjpadgett@gmail.com>
+ * @license   https://github.com/openemr/openemr/blob/master/LICENSE GNU General Public License 3
+ */
+
+declare(strict_types=1);
+
+namespace OpenEMR\Modules\Sentinel;
+
+use OpenEMR\BC\ServiceContainer;
+use OpenEMR\Common\Twig\TwigContainer;
+use OpenEMR\Core\OEGlobalsBag;
+use OpenEMR\Modules\Sentinel\Attribution\AuditLogAttributor;
+use OpenEMR\Modules\Sentinel\Domain\ModeId;
+use OpenEMR\Modules\Sentinel\Modes\ModeInterface;
+use OpenEMR\Modules\Sentinel\Modes\Readiness\AttestationRepository;
+use OpenEMR\Modules\Sentinel\Modes\Readiness\ReadinessService;
+use OpenEMR\Modules\Sentinel\Modes\UkEu\UkEuMode;
+use OpenEMR\Modules\Sentinel\Reports\HazardLogExporter;
+use OpenEMR\Modules\Sentinel\Reports\ReportRepository;
+use OpenEMR\Modules\Sentinel\Rules\RuleMatcher;
+use OpenEMR\Modules\Sentinel\Rules\RulePackParser;
+use OpenEMR\Modules\Sentinel\Rules\RulePackRepository;
+use OpenEMR\Modules\Sentinel\Scan\ScanService;
+use OpenEMR\Modules\Sentinel\Scan\Scanner\ClinicalRulesScanner;
+use OpenEMR\Modules\Sentinel\Scan\Scanner\CodeScanner;
+use OpenEMR\Modules\Sentinel\Scan\Scanner\GlobalsScanner;
+use OpenEMR\Modules\Sentinel\Scan\Scanner\LayoutScanner;
+use OpenEMR\Modules\Sentinel\Scan\Scanner\ListOptionsScanner;
+use OpenEMR\Modules\Sentinel\Scan\Scanner\TerminologyScanner;
+use OpenEMR\Modules\Sentinel\Settings\SettingsRepository;
+use OpenEMR\Modules\Sentinel\State\Differ;
+use OpenEMR\Modules\Sentinel\State\StateRepository;
+use OpenEMR\Modules\Sentinel\Workflow\FindingRepository;
+use OpenEMR\Modules\Sentinel\Workflow\FindingService;
+use OpenEMR\Modules\Sentinel\Workflow\TransitionGuard;
+use OpenEMR\Services\VersionService;
+use Psr\Clock\ClockInterface;
+use Psr\Log\LoggerInterface;
+use Twig\Environment;
+use Twig\Loader\FilesystemLoader;
+
+final class Container
+{
+    public const MODULE_DIR = 'oe-module-sentinel';
+
+    private static ?self $instance = null;
+
+    private ?SettingsRepository $settings = null;
+    private ?FindingRepository $findings = null;
+    private ?RulePackRepository $rulePacks = null;
+    private ?string $version = null;
+
+    public static function instance(): self
+    {
+        return self::$instance ??= new self();
+    }
+
+    public function moduleDir(): string
+    {
+        return dirname(__DIR__);
+    }
+
+    public function webRoot(): string
+    {
+        return OEGlobalsBag::getInstance()->getString('webroot') . '/interface/modules/custom_modules/' . self::MODULE_DIR;
+    }
+
+    public function projectDir(): string
+    {
+        return OEGlobalsBag::getInstance()->getProjectDir();
+    }
+
+    public function openemrVersion(): string
+    {
+        return $this->version ??= (string) (new VersionService())->getSoftwareVersion();
+    }
+
+    public function clock(): ClockInterface
+    {
+        return ServiceContainer::getClock();
+    }
+
+    public function logger(): LoggerInterface
+    {
+        return ServiceContainer::getLogger();
+    }
+
+    public function settings(): SettingsRepository
+    {
+        return $this->settings ??= new SettingsRepository();
+    }
+
+    public function findings(): FindingRepository
+    {
+        return $this->findings ??= new FindingRepository();
+    }
+
+    public function findingService(): FindingService
+    {
+        return new FindingService($this->findings(), new TransitionGuard(), $this->settings());
+    }
+
+    /**
+     * Shipped packs, plus site-local packs in sites/<site>/documents/sentinel/rulepacks.
+     */
+    public function rulePacks(): RulePackRepository
+    {
+        if ($this->rulePacks !== null) {
+            return $this->rulePacks;
+        }
+        $dirs = [];
+        foreach (ModeId::cases() as $mode) {
+            $dirs[] = $this->moduleDir() . '/rulepacks/' . $mode->value;
+        }
+        $siteDir = OEGlobalsBag::getInstance()->getString('OE_SITE_DIR');
+        if ($siteDir !== '') {
+            $dirs[] = $siteDir . '/documents/sentinel/rulepacks';
+        }
+        return $this->rulePacks = new RulePackRepository($dirs, new RulePackParser(), $this->logger());
+    }
+
+    public function scanService(): ScanService
+    {
+        return new ScanService(
+            [
+                new CodeScanner($this->projectDir()),
+                new ListOptionsScanner(),
+                new GlobalsScanner(),
+                new LayoutScanner(),
+                new ClinicalRulesScanner(),
+                new TerminologyScanner(),
+            ],
+            new StateRepository(),
+            new Differ(),
+            $this->rulePacks(),
+            new RuleMatcher(),
+            $this->findingService(),
+            new AuditLogAttributor(),
+            $this->settings(),
+            $this->clock(),
+            $this->logger(),
+            $this->openemrVersion(),
+        );
+    }
+
+    public function attestations(): AttestationRepository
+    {
+        return new AttestationRepository();
+    }
+
+    public function readiness(): ReadinessService
+    {
+        return new ReadinessService($this->attestations(), $this->clock(), $this->logger());
+    }
+
+    /**
+     * Enabled modes that have their own readiness checks.
+     *
+     * @return list<ModeInterface>
+     */
+    public function modes(): array
+    {
+        $modes = [];
+        foreach ($this->settings()->enabledModes() as $id) {
+            $mode = $this->mode($id);
+            if ($mode !== null) {
+                $modes[] = $mode;
+            }
+        }
+        return $modes;
+    }
+
+    public function mode(ModeId $id): ?ModeInterface
+    {
+        return match ($id) {
+            ModeId::UkEu => new UkEuMode($this->settings(), OEGlobalsBag::getInstance(), $this->clock(), $this->projectDir(), $this->openemrVersion()),
+            ModeId::Base, ModeId::UsOnc => null,
+        };
+    }
+
+    public function reports(): ReportRepository
+    {
+        return new ReportRepository();
+    }
+
+    public function hazardLog(): HazardLogExporter
+    {
+        return new HazardLogExporter($this->findings());
+    }
+
+    public function twig(): Environment
+    {
+        $twig = ServiceContainer::getTwig();
+        $loader = $twig->getLoader();
+        if ($loader instanceof FilesystemLoader && !in_array($this->moduleDir() . '/templates', $loader->getPaths(), true)) {
+            $loader->addPath($this->moduleDir() . '/templates');
+        }
+        return $twig;
+    }
+}

@@ -1,0 +1,119 @@
+# UK & EU rule pack: medicines and allergies.
+#
+# Draft starting set for clinical review. A CSO must approve this pack before
+# any rule in it raises findings, and must approve it again after any edit.
+pack:
+  name: uk-medicines-allergies
+  version: 1
+  mode: uk_eu
+  title: Medicines and allergies (UK & EU starter pack)
+
+rules:
+  - id: MED-ROUTE
+    version: 1
+    hazard_area: medicines
+    title: Medication route list changed
+    watch: { source: list, targets: [drug_route] }
+    fields: [title, codes, notes, mapping, activity]
+    suggest:
+      severity: considerable
+      hazard: "A route is shown, coded or sent differently from what the prescriber chose (for example eye drops coded as sublingual)."
+    modes:
+      uk_eu: { safety_case_section: Medicines management }
+
+  - id: MED-UNITS
+    version: 1
+    hazard_area: medicines
+    title: Medication units list changed
+    watch: { source: list, targets: [drug_units] }
+    fields: [title, codes, notes, mapping, activity]
+    suggest:
+      severity: considerable
+      hazard: "A dose unit reads differently from what was intended, so a dose could be given in the wrong amount."
+
+  - id: MED-INTERVAL
+    version: 1
+    hazard_area: medicines
+    title: Medication frequency list changed
+    watch: { source: list, targets: [drug_interval] }
+    fields: [title, codes, notes, mapping, activity]
+    suggest:
+      severity: considerable
+      hazard: "A dosing frequency reads or is sent differently, so a medicine could be given too often or too rarely."
+
+  - id: MED-CODE
+    version: 1
+    hazard_area: medicines
+    title: Prescribing or dispensing code changed
+    watch:
+      source: file
+      targets:
+        - interface/drugs/
+        - src/Services/PrescriptionService.php
+        - src/Services/DrugService.php
+        - src/Services/MedicationPatientIssueService.php
+    suggest:
+      severity: considerable
+      hazard: "A change to prescribing or dispensing code alters what is recorded, displayed or sent for a medicine."
+
+  - id: ALG-CHECK-OFF
+    version: 1
+    hazard_area: allergies
+    title: Allergy check switched off
+    watch: { source: global, targets: [enable_allergy_check], to_value: "0" }
+    suggest:
+      severity: major
+      hazard: "No warning when prescribing a medicine the patient is recorded as allergic to."
+
+  - id: ALG-REACTION
+    version: 1
+    hazard_area: allergies
+    title: Allergy reaction list changed
+    watch: { source: list, targets: [reaction] }
+    fields: [title, codes, notes, mapping, activity]
+    suggest:
+      severity: significant
+      hazard: "A recorded reaction reads or is coded differently, so another clinician misjudges the allergy."
+
+  - id: ALG-SEVERITY
+    version: 1
+    hazard_area: allergies
+    title: Allergy severity list changed
+    watch: { source: list, targets: [severity_ccda] }
+    fields: [title, codes, notes, mapping, activity]
+    suggest:
+      severity: considerable
+      hazard: "An allergy's severity is mapped to a weaker term, so a severe allergy appears mild."
+
+  - id: ALG-OUTCOME
+    version: 1
+    hazard_area: allergies
+    title: Allergy and problem outcome list changed
+    watch: { source: list, targets: [outcome] }
+    fields: [title, codes, notes, mapping, activity]
+    suggest:
+      severity: significant
+      hazard: "An active allergy or problem is shown or sent as resolved, or the reverse."
+
+  - id: ALG-ALLERGENS
+    version: 1
+    hazard_area: allergies
+    title: Allergen pick list changed
+    watch: { source: list, targets: [allergy_issue_list] }
+    fields: [title, codes, activity]
+    suggest:
+      severity: significant
+      hazard: "An allergen is renamed or recoded, so allergy checking or exchange no longer recognises it."
+
+  - id: ALG-CODE
+    version: 1
+    hazard_area: allergies
+    title: Allergy handling code changed
+    watch:
+      source: file
+      targets:
+        - src/Services/AllergyIntoleranceService.php
+        - src/Services/FHIR/FhirAllergyIntoleranceService.php
+    suggest:
+      severity: considerable
+      hazard: "A change to allergy code alters what is recorded, checked or sent for an allergy."

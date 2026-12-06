@@ -1,0 +1,218 @@
+<?php
+
+/**
+ * Raises findings from changes and moves them through the review workflow.
+ *
+ * @package   OpenEMR
+ * @link      https://www.open-emr.org
+ * @author    Jerry Padgett <sjpadgett@gmail.com>
+ * @copyright Copyright (c) 2026 Jerry Padgett <sjpadgett@gmail.com>
+ * @license   https://github.com/openemr/openemr/blob/master/LICENSE GNU General Public License 3
+ */
+
+declare(strict_types=1);
+
+namespace OpenEMR\Modules\Sentinel\Workflow;
+
+use OpenEMR\Modules\Sentinel\Domain\ControlType;
+use OpenEMR\Modules\Sentinel\Domain\FindingState;
+use OpenEMR\Modules\Sentinel\Domain\Severity;
+use OpenEMR\Modules\Sentinel\Rules\Rule;
+use OpenEMR\Modules\Sentinel\Rules\RulePack;
+use OpenEMR\Modules\Sentinel\Settings\SettingsRepository;
+use OpenEMR\Modules\Sentinel\State\Change;
+
+final readonly class FindingService
+{
+    public function __construct(
+        private FindingRepository $findings,
+        private TransitionGuard $guard,
+        private SettingsRepository $settings,
+    ) {
+    }
+
+    /**
+     * Create a finding for a change matched by a rule. If an earlier finding for the same
+     * rule and item is still under review, the change is added to its history instead.
+     *
+     * @return ?int the new finding's ID, or null when no new finding was created
+     */
+    public function raise(int $changeId, Change $change, Rule $rule, RulePack $pack, \DateTimeImmutable $now): ?int
+    {
+        $latest = $this->findings->latestFor($rule->id, $change->source, $change->key);
+        if ($latest !== null && !$latest->state->isClosed()) {
+            $this->findings->appendEvent($latest->id, $latest->state, $latest->state, null, $now, [
+                'event' => 'changed_again',
+                'change_id' => $changeId,
+                'change_kind' => $change->kind->value,
+                'changed_fields' => $change->changedFields,
+            ]);
+            return null;
+        }
+        if ($latest !== null && !$rule->reopen) {
+            return null;
+        }
+        $id = $this->findings->insert([
+            'change_id' => $changeId,
+            'reopens_finding_id' => $latest?->id,
+            'mode' => $pack->mode->value,
+            'rulepack' => $pack->name,
+            'rule_id' => $rule->id,
+            'rule_version' => $rule->version,
+            'hazard_area' => $rule->hazardArea,
+            'source' => $change->source->value,
+            'item_key' => $change->key,
+            'title' => mb_substr($rule->title . ': ' . $change->key, 0, 255),
+            'state' => FindingState::Open->value,
+            'suggested_severity' => $rule->suggestedSeverity->value,
+            'hazard' => $rule->suggestedHazard,
+            'due_at' => $this->dueAt($now, self::bandForSeverity($rule->suggestedSeverity)),
+            'created_at' => $now->format('Y-m-d H:i:s'),
+            'updated_at' => $now->format('Y-m-d H:i:s'),
+        ]);
+        $this->findings->appendEvent($id, null, FindingState::Open, null, $now, [
+            'event' => 'raised',
+            'rulepack' => $pack->name . ' v' . $pack->version,
+            'rule' => $rule->id . ' v' . $rule->version,
+            'change_id' => $changeId,
+            'change_kind' => $change->kind->value,
+            'changed_fields' => $change->changedFields,
+            'suggested_severity' => $rule->suggestedSeverity->value,
+            'reopens_finding_id' => $latest?->id,
+        ]);
+        return $id;
+    }
+
+    /**
+     * Apply a reviewer's transition after checking it against the workflow rules.
+     *
+     * @return list<string> problems that stopped the transition; empty on success
+     */
+    public function transition(Finding $finding, TransitionRequest $request, \DateTimeImmutable $now): array
+    {
+        $change = $this->findings->change($finding->changeId);
+        $errors = $this->guard->check(
+            $finding,
+            $request,
+            count($this->findings->controls($finding->id)),
+            $change['actor_user_id'] ?? null,
+        );
+        if ($errors !== []) {
+            return $errors;
+        }
+
+        $values = ['state' => $request->target->value, 'updated_at' => $now->format('Y-m-d H:i:s')];
+        $logged = ['comment' => $request->text('comment')];
+        switch ($request->target) {
+            case FindingState::Assessed:
+                if ($request->severity === null || $request->likelihood === null) {
+                    return ['Choose a severity and a likelihood.'];
+                }
+                $rating = RiskMatrix::rating($request->severity, $request->likelihood);
+                foreach (['hazard', 'cause', 'effect', 'harm', 'existing_controls', 'safety_case_ref'] as $field) {
+                    $values[$field] = $request->text($field);
+                }
+                $values['severity'] = $request->severity->value;
+                $values['likelihood'] = $request->likelihood->value;
+                $values['risk_initial'] = $rating;
+                $values['due_at'] = $this->dueAt($now, self::bandForRating($rating));
+                $logged += $values;
+                break;
+            case FindingState::NotHazard:
+                $values['not_hazard_reason'] = $request->text('not_hazard_reason');
+                $logged += $values;
+                break;
+            case FindingState::Mitigated:
+                if ($request->residualSeverity === null || $request->residualLikelihood === null) {
+                    return ['Choose the residual severity and likelihood.'];
+                }
+                $residual = RiskMatrix::rating($request->residualSeverity, $request->residualLikelihood);
+                $values['residual_severity'] = $request->residualSeverity->value;
+                $values['residual_likelihood'] = $request->residualLikelihood->value;
+                $values['risk_residual'] = $residual;
+                $values['due_at'] = $this->dueAt($now, self::bandForRating($residual));
+                $logged += $values;
+                break;
+            case FindingState::Accepted:
+                if ($request->text('justification') !== '') {
+                    $values['justification'] = $request->text('justification');
+                }
+                $logged += $values;
+                break;
+            case FindingState::SignedOff:
+                if ($request->text('justification') !== '') {
+                    $values['justification'] = $request->text('justification');
+                }
+                $values['signed_off_by'] = $request->actorUserId;
+                $values['signed_off_at'] = $now->format('Y-m-d H:i:s');
+                $values['signoff_registration'] = $request->text('registration');
+                $values['due_at'] = null;
+                $logged += $values;
+                break;
+            case FindingState::Open:
+                return ['A finding cannot be moved back to open.'];
+        }
+
+        $this->findings->update($finding->id, $values);
+        $this->findings->appendEvent($finding->id, $finding->state, $request->target, $request->actorUserId, $now, $logged);
+        return [];
+    }
+
+    /**
+     * Record a risk control. Controls can be added until the finding is signed off.
+     *
+     * @return list<string>
+     */
+    public function addControl(Finding $finding, ControlType $type, string $description, string $owner, string $evidence, int $userId, \DateTimeImmutable $now): array
+    {
+        if ($finding->state->isClosed()) {
+            return ['Controls cannot be added to a signed-off finding.'];
+        }
+        if ($description === '') {
+            return ['Describe the control.'];
+        }
+        $this->findings->addControl($finding->id, $type, $description, $owner, $evidence, $userId, $now);
+        $this->findings->appendEvent($finding->id, $finding->state, $finding->state, $userId, $now, [
+            'event' => 'control_added',
+            'type' => $type->value,
+            'description' => $description,
+            'owner' => $owner,
+            'evidence' => $evidence,
+        ]);
+        return [];
+    }
+
+    /**
+     * @return 'high'|'medium'|'low'
+     */
+    public static function bandForRating(int $rating): string
+    {
+        return match (true) {
+            $rating >= 4 => 'high',
+            $rating === 3 => 'medium',
+            default => 'low',
+        };
+    }
+
+    /**
+     * Band used before a finding is assessed, from the rule's suggested severity.
+     *
+     * @return 'high'|'medium'|'low'
+     */
+    public static function bandForSeverity(Severity $severity): string
+    {
+        return match ($severity) {
+            Severity::Major, Severity::Catastrophic => 'high',
+            Severity::Considerable => 'medium',
+            Severity::Minor, Severity::Significant => 'low',
+        };
+    }
+
+    /**
+     * @param 'high'|'medium'|'low' $band
+     */
+    private function dueAt(\DateTimeImmutable $now, string $band): string
+    {
+        return $now->modify('+' . $this->settings->dueDays($band) . ' days')->format('Y-m-d H:i:s');
+    }
+}

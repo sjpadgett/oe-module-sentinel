@@ -1,0 +1,21 @@
+# PHPStan for the Sentinel module, run from inside an OpenEMR checkout:
+#   php ../../../../vendor/bin/phpstan analyse -c phpstan.neon.dist
+# Uses OpenEMR's own custom rules (.phpstan/extension.neon) at level 10.
+includes:
+  - ../../../../.phpstan/extension.neon
+parameters:
+  level: 10
+  tmpDir: ../../../../tmp-phpstan/sentinel
+  bootstrapFiles:
+    - ../../../../.phpstan/phpstan_include_paths.php
+    - ../../../../.phpstan/phpstan_legacy_aliases.php
+  scanFiles:
+    - ../../../../library/htmlspecialchars.inc.php
+    - ../../../../library/translation.inc.php
+    - ../../../../vendor/phpunit/phpunit/src/Framework/TestCase.php
+  paths:
+    - src
+    - tests
+    - public
+    - ModuleManagerListener.php
+    - openemr.bootstrap.php

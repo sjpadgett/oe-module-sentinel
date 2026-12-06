@@ -1,0 +1,42 @@
+{#
+ # Clinical Safety Sentinel
+ #
+ # @package   OpenEMR
+ # @link      https://www.open-emr.org
+ # @author    Jerry Padgett <sjpadgett@gmail.com>
+ # @copyright Copyright (c) 2026 Jerry Padgett <sjpadgett@gmail.com>
+ # @license   https://github.com/openemr/openemr/blob/master/LICENSE GNU General Public License 3
+ #}
+<!DOCTYPE html>
+<html>
+<head>
+    <title>{{ "Clinical Safety Sentinel"|xlt }}</title>
+    {{ setupHeader() }}
+    <style>
+        .sen-rating { display:inline-block; min-width:1.8rem; text-align:center; font-weight:700; border-radius:.25rem; padding:0 .35rem; }
+        .sen-r1, .sen-r2, .sen-r3, .sen-r4, .sen-r5, .sen-changed td { color:#1d2433; }
+        .sen-r1 { background:#e7f5ec; } .sen-r2 { background:#d4eedd; } .sen-r3 { background:#fff3c4; } .sen-r4 { background:#f9d2cd; } .sen-r5 { background:#f0a59c; }
+        .sen-status-met { color:#1e7b46; } .sen-status-partial { color:#a15c07; } .sen-status-gap { color:#b42318; } .sen-status-not_checked { color:#6c757d; }
+        .sen-diff td { font-family: monospace; font-size: .85rem; word-break: break-word; }
+        .sen-changed td { background:#fff3c4; font-weight:700; }
+        .sen-hash { font-family: monospace; font-size: .75rem; }
+    </style>
+</head>
+<body class="body_top">
+<div class="container-fluid mt-3 mb-5">
+    <div class="d-flex justify-content-between align-items-baseline">
+        <h2 class="mb-0">{{ "Clinical Safety Sentinel"|xlt }}</h2>
+        <small class="text-muted">{{ "Modes"|xlt }}: {{ enabled_modes|join(", ")|text }} &middot; OpenEMR {{ version|text }}</small>
+    </div>
+    <ul class="nav nav-tabs mt-2 mb-3">
+        {% for key, label in {"overview": "Overview", "findings": "Review queue", "readiness": "Readiness", "rules": "Rule packs", "scans": "Scans", "reports": "Reports", "settings": "Settings"} %}
+            <li class="nav-item"><a class="nav-link{{ nav == key ? ' active' : '' }}" href="{{ self|attr }}?action={{ key|attr_url }}">{{ label|xlt }}</a></li>
+        {% endfor %}
+    </ul>
+    {% if messages is defined and messages %}
+        <div class="alert alert-warning">{% for m in messages %}<div>{{ m|xlt }}</div>{% endfor %}</div>
+    {% endif %}
+    {% block content %}{% endblock %}
+</div>
+</body>
+</html>

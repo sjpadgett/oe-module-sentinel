@@ -1,0 +1,38 @@
+{
+    "name": "openemr/oe-module-sentinel",
+    "description": "Clinical Safety Sentinel: finds clinically relevant code and configuration changes in OpenEMR and routes them through a Clinical Safety Officer review (DCB0129/DCB0160).",
+    "type": "openemr-module",
+    "license": "GPL-3.0-or-later",
+    "authors": [
+        {
+            "name": "Jerry Padgett",
+            "email": "sjpadgett@gmail.com"
+        }
+    ],
+    "require": {
+        "php": ">=8.4"
+    },
+    "autoload": {
+        "psr-4": {
+            "OpenEMR\\Modules\\Sentinel\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "OpenEMR\\Modules\\Sentinel\\Tests\\": "tests/"
+        }
+    },
+    "extra": {
+        "openemr": {
+            "type": "custom-module",
+            "directory": "oe-module-sentinel"
+        }
+    },
+    "keywords": [
+        "openemr",
+        "module",
+        "clinical-safety",
+        "dcb0129",
+        "dcb0160"
+    ]
+}

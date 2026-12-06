@@ -1,0 +1,60 @@
+{#
+ # Clinical Safety Sentinel
+ #
+ # @package   OpenEMR
+ # @link      https://www.open-emr.org
+ # @author    Jerry Padgett <sjpadgett@gmail.com>
+ # @copyright Copyright (c) 2026 Jerry Padgett <sjpadgett@gmail.com>
+ # @license   https://github.com/openemr/openemr/blob/master/LICENSE GNU General Public License 3
+ #}
+{% extends "sentinel/layout.html.twig" %}
+{% block content %}
+<p>{{ "A rule raises findings only after a user with sign-off permission approves its pack. Editing a pack file changes its fingerprint, so it needs approving again."|xlt }}</p>
+{% for p in packs %}
+<div class="card mb-3">
+    <div class="card-header d-flex justify-content-between">
+        <div><strong>{{ p.pack.title|text }}</strong> <span class="text-muted">{{ p.pack.name|text }} v{{ p.pack.version|text }} &middot; {{ p.pack.mode.label|xlt }}</span>
+            {% if not p.mode_enabled %}<span class="badge badge-secondary">{{ "Mode not enabled"|xlt }}</span>{% endif %}</div>
+        <div>
+            {% if p.approval %}
+                <span class="badge badge-success">{{ "Approved"|xlt }}</span>
+                <small>{{ p.approver|text }}, {{ p.approval.registration|text }}, {{ p.approval.approved_at|text }}</small>
+            {% else %}
+                <span class="badge badge-warning">{{ "Not approved"|xlt }}</span>
+            {% endif %}
+        </div>
+    </div>
+    <div class="card-body p-0">
+        <table class="table table-sm mb-0">
+            <thead><tr><th>{{ "Rule"|xlt }}</th><th>{{ "Area"|xlt }}</th><th>{{ "Watches"|xlt }}</th><th>{{ "When"|xlt }}</th><th>{{ "Suggested"|xlt }}</th><th>{{ "Suggested hazard"|xlt }}</th></tr></thead>
+            {% for rule in p.pack.rules %}
+                <tr>
+                    <td><strong>{{ rule.id|text }}</strong> v{{ rule.version|text }}<div class="small">{{ rule.title|text }}</div></td>
+                    <td>{{ rule.hazardArea|text }}</td>
+                    <td class="small">{{ rule.source.label|xlt }}: <code>{{ rule.targets ? rule.targets|join(', ')|text : 'any'|xlt }}</code>
+                        {% if rule.fields %}<div>{{ "fields"|xlt }}: {{ rule.fields|join(', ')|text }}</div>{% endif %}
+                        {% if rule.toValue is not null %}<div>{{ "becomes"|xlt }} "{{ rule.toValue|text }}"</div>{% endif %}</td>
+                    <td class="small">{{ rule.when|map(k => k.value)|join(', ')|text }}</td>
+                    <td>{{ rule.suggestedSeverity.label|xlt }}</td>
+                    <td class="small">{{ rule.suggestedHazard|text }}</td>
+                </tr>
+            {% endfor %}
+        </table>
+    </div>
+    {% if not p.approval and can_signoff %}
+    <div class="card-footer">
+        <form method="post" action="{{ self|attr }}?action=approve_pack" class="form-inline">
+            <input type="hidden" name="csrf_token_form" value="{{ csrf|attr }}">
+            <input type="hidden" name="pack" value="{{ p.pack.name|attr }}">
+            <input name="registration" class="form-control form-control-sm mr-2" placeholder="{{ 'Registration number'|xla }}" value="{{ cso_registration|attr }}">
+            <input type="password" name="password" class="form-control form-control-sm mr-2" placeholder="{{ 'Your password'|xla }}" autocomplete="current-password">
+            <button class="btn btn-sm btn-primary">{{ "Approve this pack"|xlt }}</button>
+        </form>
+        <div class="small text-muted mt-1">{{ "Fingerprint"|xlt }} <span class="sen-hash">{{ p.pack.sha256|text }}</span></div>
+    </div>
+    {% endif %}
+</div>
+{% else %}
+<p class="text-muted">{{ "No rule packs found."|xlt }}</p>
+{% endfor %}
+{% endblock %}

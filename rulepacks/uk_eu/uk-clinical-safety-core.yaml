@@ -1,0 +1,135 @@
+# UK & EU rule pack: results, decision support, immunisations, data exchange
+# and patient identity.
+#
+# Draft starting set for clinical review. A CSO must approve this pack before
+# any rule in it raises findings, and must approve it again after any edit.
+pack:
+  name: uk-clinical-safety-core
+  version: 1
+  mode: uk_eu
+  title: Results, decision support, exchange and identity (UK & EU starter pack)
+
+rules:
+  - id: RES-UNITS-SETTING
+    version: 1
+    hazard_area: results_vitals
+    title: Units shown on visit forms changed
+    watch: { source: global, targets: [units_of_measurement, us_weight_format] }
+    suggest:
+      severity: considerable
+      hazard: "Weight or height is shown in a unit clinicians do not expect, leading to a weight-based dosing error."
+
+  - id: RES-LISTS
+    version: 1
+    hazard_area: results_vitals
+    title: Result unit, abnormal flag or status list changed
+    watch: { source: list, targets: [proc_unit, proc_res_abnormal, proc_res_status] }
+    fields: [title, codes, notes, mapping, activity]
+    suggest:
+      severity: considerable
+      hazard: "A result's unit, abnormal flag or status is shown differently, so an abnormal result is missed."
+
+  - id: RES-VITALS-CODE
+    version: 1
+    hazard_area: results_vitals
+    title: Vitals code changed
+    watch:
+      source: file
+      targets:
+        - src/Services/VitalsService.php
+        - src/Services/VitalsStorageUnits.php
+        - src/Services/VitalsCalculatedService.php
+        - interface/forms/vitals/
+    suggest:
+      severity: considerable
+      hazard: "A change to vitals code alters how measurements are stored, converted or shown."
+
+  - id: CDS-OFF
+    version: 1
+    hazard_area: decision_support
+    title: Clinical decision rules switched off
+    watch: { source: global, targets: [enable_cdr], to_value: "0" }
+    suggest:
+      severity: major
+      hazard: "Clinical reminders and alerts stop for every patient without anyone being told."
+
+  - id: CDS-RULE
+    version: 1
+    hazard_area: decision_support
+    title: Clinical decision rule changed
+    watch: { source: clinical_rule }
+    fields: [active_alert_flag, passive_alert_flag, patient_reminder_flag, targets, actions]
+    suggest:
+      severity: significant
+      hazard: "A rule's targets, actions or alert flags changed, so a reminder fires for the wrong patients or not at all."
+
+  - id: CDS-CODE
+    version: 1
+    hazard_area: decision_support
+    title: Decision support engine changed
+    watch: { source: file, targets: [library/clinical_rules.php, src/ClinicalDecisionRules/] }
+    suggest:
+      severity: considerable
+      hazard: "A change to the rules engine alters which patients receive which reminders."
+
+  - id: IMM-LISTS
+    version: 1
+    hazard_area: immunisations
+    title: Immunisation list changed
+    watch: { source: list, targets: [immunization_administered_site, Immunization_Completion_Status, immunization_refusal_reason] }
+    fields: [title, codes, notes, mapping, activity]
+    suggest:
+      severity: significant
+      hazard: "Completion status or refusal is recorded or sent wrongly, so a partial dose shows as complete."
+
+  - id: XFER-CCDA
+    version: 1
+    hazard_area: data_exchange
+    title: C-CDA generation or import changed
+    watch:
+      source: file
+      targets:
+        - src/Cda/
+        - src/Services/Cda/
+        - interface/modules/zend_modules/module/Carecoordination/
+    suggest:
+      severity: considerable
+      hazard: "A code is mapped wrongly on export or import, so a clinician at another provider sees different clinical facts."
+
+  - id: XFER-FHIR
+    version: 1
+    hazard_area: data_exchange
+    title: FHIR API resources changed
+    watch: { source: file, targets: [src/Services/FHIR/] }
+    suggest:
+      severity: considerable
+      hazard: "A FHIR resource carries a wrong or missing code, so an app or another system shows different clinical facts."
+
+  - id: ID-LISTS
+    version: 1
+    hazard_area: patient_identity
+    title: Demographic code list changed
+    watch: { source: list, targets: [administrative_sex, race, ethnicity, marital] }
+    fields: [title, codes, notes, mapping, activity]
+    suggest:
+      severity: significant
+      hazard: "Demographic codes change, so records match or merge wrongly or are sent with wrong values."
+
+  - id: ID-DEM-LAYOUT
+    version: 1
+    hazard_area: patient_identity
+    title: Demographics form changed
+    watch: { source: layout, targets: [DEM] }
+    fields: [data_type, list_id, uor]
+    suggest:
+      severity: significant
+      hazard: "A demographics field becomes optional, hidden or linked to a different list, so identity data is lost or recorded inconsistently."
+
+  - id: TERM-REVISION
+    version: 1
+    hazard_area: terminology
+    title: Terminology revision changed
+    watch: { source: terminology }
+    suggest:
+      severity: minor
+      hazard: "A new terminology release changes or retires codes that lists, rules or exchange depend on."

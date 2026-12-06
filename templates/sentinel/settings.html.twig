@@ -1,0 +1,48 @@
+{#
+ # Clinical Safety Sentinel
+ #
+ # @package   OpenEMR
+ # @link      https://www.open-emr.org
+ # @author    Jerry Padgett <sjpadgett@gmail.com>
+ # @copyright Copyright (c) 2026 Jerry Padgett <sjpadgett@gmail.com>
+ # @license   https://github.com/openemr/openemr/blob/master/LICENSE GNU General Public License 3
+ #}
+{% extends "sentinel/layout.html.twig" %}
+{% block content %}
+<form method="post" action="{{ self|attr }}?action=save_settings" style="max-width: 42rem">
+    <input type="hidden" name="csrf_token_form" value="{{ csrf|attr }}">
+    <h5>{{ "Modes"|xlt }}</h5>
+    <p class="small text-muted">{{ "Base change tracking is always on. Each mode adds its own rule packs and readiness checks."|xlt }}</p>
+    {% for m in modes %}
+        <div class="form-check">
+            <input class="form-check-input" type="checkbox" name="modes[]" value="{{ m.value|attr }}" id="mode-{{ m.value|attr }}"{{ m.value in enabled ? ' checked' : '' }}{{ m.value == 'us_onc' ? ' disabled' : '' }}>
+            <label class="form-check-label" for="mode-{{ m.value|attr }}">{{ m.label|xlt }}{% if m.value == 'us_onc' %} <span class="text-muted">({{ "planned"|xlt }})</span>{% endif %}</label>
+        </div>
+    {% endfor %}
+
+    <h5 class="mt-4">{{ "Clinical Safety Officer"|xlt }}</h5>
+    <div class="form-row">
+        <div class="col-md-7">
+            <label class="small mb-0">{{ "User"|xlt }}</label>
+            <select name="cso_user_id" class="form-control form-control-sm">
+                <option value="0">{{ "Not set"|xlt }}</option>
+                {% for u in users %}<option value="{{ u.id|attr }}"{{ cso_user_id == u.id ? ' selected' : '' }}>{{ u.lname|text }}, {{ u.fname|text }} ({{ u.username|text }})</option>{% endfor %}
+            </select>
+        </div>
+        <div class="col-md-5">
+            <label class="small mb-0">{{ "Professional registration (e.g. GMC, NMC, HCPC number)"|xlt }}</label>
+            <input name="cso_registration" class="form-control form-control-sm" value="{{ cso_registration|attr }}">
+        </div>
+    </div>
+    <p class="small text-muted mt-1">{{ "Grant the CSO the sentinel signoff permission under Administration > ACL. Superusers hold every Sentinel permission."|xlt }}</p>
+
+    <h5 class="mt-4">{{ "Time to a decision (days)"|xlt }}</h5>
+    <div class="form-row">
+        <div class="col"><label class="small mb-0">{{ "Rating 4-5"|xlt }}</label><input type="number" min="1" name="due_high" class="form-control form-control-sm" value="{{ due.high|attr }}"></div>
+        <div class="col"><label class="small mb-0">{{ "Rating 3"|xlt }}</label><input type="number" min="1" name="due_medium" class="form-control form-control-sm" value="{{ due.medium|attr }}"></div>
+        <div class="col"><label class="small mb-0">{{ "Rating 1-2"|xlt }}</label><input type="number" min="1" name="due_low" class="form-control form-control-sm" value="{{ due.low|attr }}"></div>
+    </div>
+    <p class="small text-muted mt-1">{{ "Set these to match your clinical risk management plan. Before assessment, the rule's suggested severity sets the due date."|xlt }}</p>
+    {% if can_admin %}<button class="btn btn-primary btn-sm mt-2">{{ "Save"|xlt }}</button>{% else %}<p class="text-muted">{{ "Only Sentinel administrators can change settings."|xlt }}</p>{% endif %}
+</form>
+{% endblock %}

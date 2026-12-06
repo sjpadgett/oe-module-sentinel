@@ -1,0 +1,83 @@
+{#
+ # Safety change report: printable appendix for a DCB0129 or DCB0160 clinical safety case report.
+ #
+ # @package   OpenEMR
+ # @link      https://www.open-emr.org
+ # @author    Jerry Padgett <sjpadgett@gmail.com>
+ # @copyright Copyright (c) 2026 Jerry Padgett <sjpadgett@gmail.com>
+ # @license   https://github.com/openemr/openemr/blob/master/LICENSE GNU General Public License 3
+ #}
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>{{ "Safety change report"|xlt }} {{ from|slice(0, 10)|text }} – {{ to|slice(0, 10)|text }}</title>
+<style>
+    @page { size: A4; margin: 14mm; }
+    body { font-family: "Segoe UI", Arial, sans-serif; font-size: 9.5pt; color: #1d2433; }
+    h1 { font-size: 17pt; color: #1f5f8b; margin: 0 0 2mm; }
+    h2 { font-size: 12pt; color: #1f5f8b; border-bottom: 1.5px solid #1f5f8b; margin: 6mm 0 2mm; }
+    table { width: 100%; border-collapse: collapse; margin: 2mm 0 4mm; }
+    th, td { border-bottom: 1px solid #d9dee7; padding: 1.4mm 2mm; text-align: left; vertical-align: top; }
+    th { background: #f3f6fa; }
+    .meta { color: #5b6475; }
+    .item { border: 1px solid #d9dee7; border-top: 3px solid #1f5f8b; margin: 3mm 0; break-inside: avoid; }
+    .item h3 { margin: 0; padding: 1.5mm 2mm; background: #f3f6fa; font-size: 10pt; }
+    .item td:first-child { width: 24%; color: #5b6475; }
+    .r { font-weight: 700; padding: 0 1.5mm; border-radius: 1mm; }
+    .r1 { background:#e7f5ec } .r2 { background:#d4eedd } .r3 { background:#fff3c4 } .r4 { background:#f9d2cd } .r5 { background:#f0a59c }
+    .noprint { margin-bottom: 4mm; }
+    @media print { .noprint { display: none; } }
+</style>
+</head>
+<body>
+<div class="noprint"><button onclick="window.print()">{{ "Print or save as PDF"|xlt }}</button></div>
+<h1>{{ "Safety change report"|xlt }}</h1>
+<div class="meta">
+    {{ "Period"|xlt }}: {{ from|slice(0, 10)|text }} – {{ to|slice(0, 10)|text }} &middot;
+    OpenEMR {{ version|text }} &middot; {{ "Modes"|xlt }}: {{ modes|join(', ')|text }} &middot;
+    {{ "Generated"|xlt }} {{ generated_at|text }}<br>
+    {{ "Clinical Safety Officer"|xlt }}: {{ cso ? cso|text : 'not set'|xlt }}{% if cso_registration %} ({{ cso_registration|text }}){% endif %}
+</div>
+
+<h2>1. {{ "Summary"|xlt }}</h2>
+{% set signed = rows|filter(r => r.f.state.value == 'signed_off')|length %}
+<p>{{ rows|length|text }} {{ "finding(s) were raised in the period"|xlt }}; {{ signed|text }} {{ "signed off"|xlt }}, {{ (rows|length - signed)|text }} {{ "still under review"|xlt }}.
+   {{ scans|length|text }} {{ "scan(s) ran"|xlt }}.</p>
+<table>
+    <tr><th>{{ "Source"|xlt }}</th><th>{{ "Attribution"|xlt }}</th><th>{{ "Changes detected"|xlt }}</th></tr>
+    {% for c in change_counts %}<tr><td>{{ c.source|text }}</td><td>{{ c.attribution|text }}</td><td>{{ c.n|text }}</td></tr>
+    {% else %}<tr><td colspan="3">{{ "No changes detected."|xlt }}</td></tr>{% endfor %}
+</table>
+
+<h2>2. {{ "Findings"|xlt }}</h2>
+{% for row in rows %}
+    {% set f = row.f %}
+    <div class="item">
+        <h3>SEN-{{ f.id|text }} &middot; {{ f.title|text }} &middot; {{ f.state.label|xlt }}</h3>
+        <table>
+            <tr><td>{{ "Hazard area / rule"|xlt }}</td><td>{{ f.hazardArea|text }} &middot; {{ f.ruleId|text }} v{{ f.ruleVersion|text }} ({{ f.rulepack|text }})</td></tr>
+            <tr><td>{{ "Raised"|xlt }}</td><td>{{ f.createdAt|text }}</td></tr>
+            <tr><td>{{ "Hazard"|xlt }}</td><td>{{ f.hazard|text }}</td></tr>
+            <tr><td>{{ "Cause → effect"|xlt }}</td><td>{{ f.cause|text }}{% if f.effect %} → {{ f.effect|text }}{% endif %}</td></tr>
+            <tr><td>{{ "Possible harm"|xlt }}</td><td>{{ f.harm|text }}</td></tr>
+            <tr><td>{{ "Existing controls"|xlt }}</td><td>{{ f.existingControls|text }}</td></tr>
+            <tr><td>{{ "Added controls"|xlt }}</td><td>{% for c in row.controls %}<div>{{ c.type|capitalize|text }}: {{ c.description|text }}{% if c.evidence %} ({{ "evidence"|xlt }}: {{ c.evidence|text }}){% endif %}</div>{% else %}–{% endfor %}</td></tr>
+            <tr><td>{{ "Initial risk"|xlt }}</td><td>{% if f.riskInitial %}{{ f.severity.label|xlt }} × {{ f.likelihood.label|xlt }} = <span class="r r{{ f.riskInitial|attr }}">{{ f.riskInitial|text }}</span>{% else %}–{% endif %}</td></tr>
+            <tr><td>{{ "Residual risk"|xlt }}</td><td>{% if f.riskResidual %}{{ f.residualSeverity.label|xlt }} × {{ f.residualLikelihood.label|xlt }} = <span class="r r{{ f.riskResidual|attr }}">{{ f.riskResidual|text }}</span>{% else %}–{% endif %}</td></tr>
+            {% if f.justification or f.notHazardReason %}<tr><td>{{ "Justification"|xlt }}</td><td>{{ (f.justification ?: f.notHazardReason)|text }}</td></tr>{% endif %}
+            <tr><td>{{ "Sign-off"|xlt }}</td><td>{% if f.signedOffAt %}{{ (users[f.signedOffBy] ?? f.signedOffBy)|text }}, {{ f.signoffRegistration|text }}, {{ f.signedOffAt|text }}{% else %}{{ "Not yet signed off"|xlt }}{% endif %}</td></tr>
+        </table>
+    </div>
+{% else %}
+    <p>{{ "No findings were raised in this period."|xlt }}</p>
+{% endfor %}
+
+<h2>3. {{ "Scans"|xlt }}</h2>
+<table>
+    <tr><th>#</th><th>{{ "Started"|xlt }}</th><th>{{ "Trigger"|xlt }}</th><th>{{ "Version"|xlt }}</th><th>{{ "Changes"|xlt }}</th><th>{{ "Findings"|xlt }}</th><th>{{ "Status"|xlt }}</th></tr>
+    {% for s in scans %}<tr><td>{{ s.id|text }}</td><td>{{ s.started_at|text }}</td><td>{{ s.trigger_kind|text }}</td><td>{{ s.openemr_version|text }}</td><td>{{ s.changes_found|text }}</td><td>{{ s.findings_raised|text }}</td><td>{{ s.status|text }}</td></tr>{% endfor %}
+</table>
+<p class="meta">{{ "Sentinel provides evidence for the Clinical Safety Officer. It does not decide whether a change is safe, and does not by itself make an organisation compliant with DCB0129 or DCB0160."|xlt }}</p>
+</body>
+</html>
