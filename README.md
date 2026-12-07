@@ -20,8 +20,8 @@ whether a change is safe or still conformant. It does not by itself make an
 organisation compliant with DCB0129, DCB0160 or the ONC Health IT Certification
 Program. CHPL is authoritative for the certified criteria.
 
-Status: **0.2.0, phases 1–3** (the base engine, the UK & EU mode and the US ONC
-mode).
+Status: **0.3.0, phases 1–4** (the base engine, the UK & EU mode, the US ONC
+mode and pre-upgrade impact).
 
 ## How a change flows
 
@@ -45,6 +45,7 @@ US ONC adds: certification impact · SED review · re-test per criterion ·
 - [Review workflow](#review-workflow)
 - [When scans run](#when-scans-run)
 - [Readiness (UK & EU)](#readiness-uk--eu) and [Readiness (US ONC)](#readiness-us-onc)
+- [Before an upgrade](#before-an-upgrade)
 - [Reports](#reports)
 - [Permissions](#permissions)
 - [Development](#development)
@@ -83,9 +84,10 @@ rule in an **approved** rule pack.
 
    Then in **Modules → Manage Modules**, register, install and enable it. The
    background service is registered during install and switched on when the
-   module is enabled. To upgrade from 0.1.0, replace the files and use
-   **Upgrade** in Manage Modules. That runs `0_1_0-to-0_2_0_upgrade.sql`, which
-   adds the per-mode finding data and the re-test table.
+   module is enabled. To upgrade from an earlier Sentinel, replace the files
+   and use **Upgrade** in Manage Modules. That runs the
+   `X_Y_Z-to-A_B_C_upgrade.sql` scripts: 0.2.0 adds per-mode finding data and
+   the re-test table, and 0.3.0 adds the pre-upgrade finding columns.
 2. **Open it** from **Admin → Clinical Safety Sentinel**.
 3. **Settings.** Tick the modes you need. Choose the Clinical Safety Officer and
    their registration number. Adjust the decision deadlines if your clinical risk
@@ -247,11 +249,55 @@ was confirmed, a reference to the evidence, and the date they expire.
 | SAFER-* | Annual self-assessment, one per 2025 SAFER Guide (eight guides) | Attest |
 
 **Release manifests.** ONC-01 compares the fingerprints from the last scan with
-`openemr-<version>.json`. It looks first in
-`sites/<site>/documents/sentinel/manifests/`, then in the module's `manifests/`.
-To make one, run `bin/console sentinel:manifest` on an unmodified copy of the
-release. Without a manifest the check reports "Not checked". Running a version
-other than the certified 8.1.0 is noted in the result.
+the release manifest of the installed version (see
+[Before an upgrade](#before-an-upgrade)). Without a manifest the check reports
+"Not checked". Running a version other than the certified 8.1.0 is noted in the
+result.
+
+## Before an upgrade
+
+The **Upgrades** screen (or `bin/console sentinel:impact --target=8.2.0`) shows
+what upgrading to a release will change before you run it.
+
+**Release manifests.** A manifest describes one OpenEMR release: the SHA-256
+fingerprint of every core file, and the watched rows (pick lists, layouts,
+globals, decision rules) that each `sql/X-to-Y_upgrade.sql` script writes. It
+carries a checksum of its own content, and a manifest whose checksum doesn't
+match is refused.
+
+- The [Release manifests](.github/workflows/release-manifests.yml) workflow
+  builds one for each OpenEMR release tag and attaches them to Sentinel's
+  GitHub releases, with a signed build attestation. Check one with
+  `gh attestation verify openemr-8.1.0.json -R sjpadgett/oe-module-sentinel`.
+- Upload it under **Upgrades → Add a manifest**, or copy it to
+  `sites/<site>/documents/sentinel/manifests/`. The module's own `manifests/`
+  folder is searched too.
+- To build one yourself, run `bin/console sentinel:manifest` on an unmodified
+  copy of a release, or `php bin/build-manifest.php --root=<checkout> --out=<file>`
+  without OpenEMR running.
+
+**The impact report** compares three sets of files: what is installed (the last
+scan), the installed release's manifest, and the target's manifest.
+
+- **Core files changed** by the upgrade, and the approved rules they trigger.
+- **Settings changed** by the database upgrade scripts that will run, and the
+  rules they trigger. A statement that names a whole list (for example, a
+  `DELETE` with no option ID) is shown, and checked after the upgrade.
+- **Local changes overwritten**: files this site changed that the upgrade
+  replaces. Each needs re-applying or retiring deliberately.
+- Results by hazard area and, in US ONC mode, by certified criterion.
+- Without a manifest for the installed version, the installed files are
+  compared with the target directly, so local changes can't be told apart.
+
+**Pre-upgrade findings.** **Raise pre-upgrade findings** creates one finding per
+rule and item, so the CSO or certification lead can assess it before the
+upgrade. Running it again raises nothing twice. The scan during the upgrade
+then checks each one:
+
+- The change happened as predicted (the same file fingerprint, or the setting
+  changed): the finding is marked **Confirmed by the upgrade**.
+- The change differs from the prediction: this is added to the finding's
+  history, or a new finding is raised if the old one is already signed off.
 
 ## Reports
 
@@ -277,7 +323,7 @@ to other groups under Administration → ACL.
 | `view` | See the queue, findings, readiness and reports |
 | `review` | Assess, mitigate and accept findings; add controls; record re-tests |
 | `signoff` | Sign off findings and reports, approve rule packs, approve certification, record attestations |
-| `admin` | Change settings; run a scan or the readiness checks on demand |
+| `admin` | Change settings; run a scan or the readiness checks on demand; add release manifests and raise pre-upgrade findings |
 
 ## Development
 

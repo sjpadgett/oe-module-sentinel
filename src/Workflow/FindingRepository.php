@@ -85,6 +85,39 @@ final class FindingRepository
     }
 
     /**
+     * A pre-upgrade finding for the same rule, item and target release that the upgrade has not confirmed yet.
+     */
+    public function pendingPrediction(string $ruleId, SourceType $source, string $itemKey, string $target): ?Finding
+    {
+        $rows = RowValue::rows(QueryUtils::fetchRecords(
+            'SELECT * FROM `mod_sentinel_finding` WHERE `rule_id` = ? AND `source` = ? AND `item_key` = ? AND `upgrade_target` = ? AND `confirmed_change_id` IS NULL ORDER BY `id` DESC LIMIT 1',
+            [$ruleId, $source->value, $itemKey, $target],
+        ));
+        return $rows === [] ? null : self::hydrate($rows[0]);
+    }
+
+    /**
+     * Pre-upgrade findings per target release.
+     *
+     * @return array<string, array{total: int, confirmed: int, closed: int}>
+     */
+    public function predictionCounts(): array
+    {
+        $out = [];
+        $rows = RowValue::rows(QueryUtils::fetchRecords(
+            "SELECT `upgrade_target`, COUNT(*) AS `total`, SUM(`confirmed_change_id` IS NOT NULL) AS `confirmed`, SUM(`state` IN ('signed_off')) AS `closed` FROM `mod_sentinel_finding` WHERE `upgrade_target` IS NOT NULL GROUP BY `upgrade_target`",
+        ));
+        foreach ($rows as $row) {
+            $out[RowValue::get($row, 'upgrade_target') ?? ''] = [
+                'total' => (int) (RowValue::get($row, 'total') ?? '0'),
+                'confirmed' => (int) (RowValue::get($row, 'confirmed') ?? '0'),
+                'closed' => (int) (RowValue::get($row, 'closed') ?? '0'),
+            ];
+        }
+        return $out;
+    }
+
+    /**
      * @param array<string, string|int|null> $values column => value
      */
     public function insert(array $values): int
@@ -288,6 +321,9 @@ final class FindingRepository
             $str('created_at'),
             $str('updated_at'),
             self::modeData(RowValue::get($row, 'mode_data_json')),
+            RowValue::get($row, 'upgrade_target'),
+            RowValue::get($row, 'expected_hash'),
+            $int('confirmed_change_id'),
         );
     }
 }

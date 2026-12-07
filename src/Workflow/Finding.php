@@ -23,7 +23,10 @@ use OpenEMR\Modules\Sentinel\Domain\SourceType;
 final readonly class Finding
 {
     /**
-     * @param array<string, mixed> $modeData mode-specific fields (US ONC: criteria, certification impact, SED review)
+     * @param array<string, mixed> $modeData          mode-specific fields (US ONC: criteria, certification impact, SED review)
+     * @param ?string              $upgradeTarget     for a pre-upgrade finding, the release it was predicted from
+     * @param ?string              $expectedHash      fingerprint the upgrade should produce ("removed" for a removal); null when any change confirms it
+     * @param ?int                 $confirmedChangeId the change seen after the upgrade that confirmed the prediction
      */
     public function __construct(
         public int $id,
@@ -60,7 +63,18 @@ final readonly class Finding
         public string $createdAt,
         public string $updatedAt,
         public array $modeData = [],
+        public ?string $upgradeTarget = null,
+        public ?string $expectedHash = null,
+        public ?int $confirmedChangeId = null,
     ) {
+    }
+
+    /**
+     * Raised from a release manifest before an upgrade, and not yet seen to happen.
+     */
+    public function awaitingUpgrade(): bool
+    {
+        return $this->upgradeTarget !== null && $this->confirmedChangeId === null;
     }
 
     /**

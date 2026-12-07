@@ -22,7 +22,7 @@ use OpenEMR\Modules\Sentinel\Scan\WatchList;
 
 final class ListOptionsScanner implements ScannerInterface
 {
-    private const COLUMNS = ['title', 'codes', 'notes', 'mapping', 'option_value', 'is_default', 'activity'];
+    public const COLUMNS = ['title', 'codes', 'notes', 'mapping', 'option_value', 'is_default', 'activity'];
 
     public static function scope(string $listId): string
     {

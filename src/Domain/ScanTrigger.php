@@ -21,6 +21,7 @@ enum ScanTrigger: string
     case PreUpgrade = 'pre_upgrade';
     case PostUpgrade = 'post_upgrade';
     case CodeImport = 'code_import';
+    case Impact = 'impact';
 
     /**
      * Attribution given to changes found by a scan of this kind when nothing better is known.
@@ -30,6 +31,7 @@ enum ScanTrigger: string
         return match ($this) {
             self::PreUpgrade, self::PostUpgrade => 'upgrade',
             self::CodeImport => 'import',
+            self::Impact => 'predicted',
             self::Scheduled, self::Manual => 'unknown',
         };
     }

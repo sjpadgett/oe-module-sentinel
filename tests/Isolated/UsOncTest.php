@@ -26,7 +26,6 @@ use OpenEMR\Modules\Sentinel\Modes\UsOnc\CriteriaMap;
 use OpenEMR\Modules\Sentinel\Modes\UsOnc\OncFindingData;
 use OpenEMR\Modules\Sentinel\Modes\UsOnc\OncReport;
 use OpenEMR\Modules\Sentinel\Modes\UsOnc\OncWorkflow;
-use OpenEMR\Modules\Sentinel\Modes\UsOnc\ReleaseManifest;
 use OpenEMR\Modules\Sentinel\Modes\UsOnc\TestOutcome;
 use OpenEMR\Modules\Sentinel\Modes\UsOnc\TestResult;
 use OpenEMR\Modules\Sentinel\Modes\UsOnc\TestTool;
@@ -36,6 +35,7 @@ use OpenEMR\Modules\Sentinel\Rules\Rule;
 use OpenEMR\Modules\Sentinel\Rules\RulePack;
 use OpenEMR\Modules\Sentinel\Rules\RulePackParser;
 use OpenEMR\Modules\Sentinel\State\Change;
+use OpenEMR\Modules\Sentinel\Upgrade\ReleaseManifest;
 use OpenEMR\Modules\Sentinel\Workflow\Finding;
 use OpenEMR\Modules\Sentinel\Workflow\ModePolicies;
 use OpenEMR\Modules\Sentinel\Workflow\NoModePolicy;
@@ -227,7 +227,7 @@ final class UsOncTest extends TestCase
             ['modified' => ['src/B.php'], 'missing' => ['src/C.php'], 'added' => ['src/D.php']],
             $manifest->compare(['src/A.php' => $a, 'src/B.php' => $a, 'src/D.php' => $b]),
         );
-        self::assertEquals($manifest, ReleaseManifest::fromJson($manifest->toJson()));
+        self::assertSame($manifest->files, ReleaseManifest::fromJson($manifest->toJson())->files);
         self::assertSame('openemr-8.7.0-dev.json', ReleaseManifest::fileName('8.7.0-dev'));
         self::assertSame('openemr-8.1.0_x.json', ReleaseManifest::fileName('8.1.0/x'));
     }

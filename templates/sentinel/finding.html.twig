@@ -49,6 +49,16 @@
     </div>
 </div>
 
+{% if f.upgradeTarget %}
+    <div class="alert {{ f.awaitingUpgrade ? 'alert-info' : 'alert-success' }} mt-3 mb-0">
+        {% if f.awaitingUpgrade %}
+            <strong>{{ "Pre-upgrade finding"|xlt }}.</strong> {{ "Predicted from the release manifest for OpenEMR"|xlt }} {{ f.upgradeTarget|text }}. {{ "Assess it before upgrading; the scan after the upgrade will confirm the change or flag that it differs."|xlt }}
+        {% else %}
+            <strong>{{ "Confirmed by the upgrade"|xlt }}.</strong> {{ "Predicted from the release manifest for OpenEMR"|xlt }} {{ f.upgradeTarget|text }}; {{ "the scan after the upgrade saw the expected change."|xlt }}
+        {% endif %}
+    </div>
+{% endif %}
+
 {% if errors %}
     <div class="alert alert-danger mt-3">{% for e in errors %}<div>{{ e|xlt }}</div>{% endfor %}</div>
 {% endif %}
@@ -62,6 +72,7 @@
             <tr><th>{{ "Detected"|xlt }}</th><td>{{ change.detected_at|text }}</td></tr>
             <tr><th>{{ "Made by"|xlt }}</th><td>
                 {% if change.actor_user_id %}{{ (users[change.actor_user_id] ?? change.actor_user_id)|text }} <small class="text-muted">({{ "from the audit log"|xlt }})</small>
+                {% elseif change.attribution == 'predicted' %}{{ "OpenEMR upgrade (predicted from the release manifest)"|xlt }}
                 {% elseif change.attribution == 'upgrade' %}{{ "OpenEMR upgrade"|xlt }}
                 {% elseif change.attribution == 'import' %}{{ "Terminology import"|xlt }}
                 {% else %}<span class="text-muted">{{ "Not known"|xlt }}</span>{% endif %}

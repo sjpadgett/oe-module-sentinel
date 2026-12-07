@@ -34,11 +34,13 @@ use OpenEMR\Modules\Sentinel\Modes\UsOnc\OncReport;
 use OpenEMR\Modules\Sentinel\Modes\UsOnc\TestOutcome;
 use OpenEMR\Modules\Sentinel\Modes\UsOnc\TestTool;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\RowValue;
+use OpenEMR\Modules\Sentinel\Upgrade\ManifestStore;
 use OpenEMR\Modules\Sentinel\Workflow\Finding;
 use OpenEMR\Modules\Sentinel\Workflow\HashChain;
 use OpenEMR\Modules\Sentinel\Workflow\RiskMatrix;
 use OpenEMR\Modules\Sentinel\Workflow\TransitionRequest;
 use Symfony\Component\HttpFoundation\RedirectResponse;
+use Symfony\Component\HttpFoundation\File\UploadedFile;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\Session\SessionInterface;
@@ -74,6 +76,8 @@ final readonly class SentinelController
                 'approve_pack' => $this->approvePack($request),
                 'sign_report' => $this->signReport($request),
                 'save_settings' => $this->saveSettings($request),
+                'upload_manifest' => $this->uploadManifest($request),
+                'raise_predicted' => $this->raisePredicted($request),
                 default => new Response('', Response::HTTP_NOT_FOUND),
             };
         }
@@ -83,6 +87,7 @@ final readonly class SentinelController
             'readiness' => $this->readiness(),
             'rules' => $this->rules(),
             'scans' => $this->scans(),
+            'upgrades' => $this->upgrades($request->query->getString('target')),
             'reports' => $this->reportsPage(),
             'hazard_log' => $this->hazardLogCsv(),
             'safety_report' => $this->safetyReport($request),
@@ -465,6 +470,80 @@ final readonly class SentinelController
             return $this->scans(['Another scan is running; try again shortly.']);
         }
         return $this->redirect('scans');
+    }
+
+    /**
+     * Release manifests, and the impact of upgrading to the chosen one.
+     *
+     * @param list<string> $messages
+     */
+    private function upgrades(string $target, array $messages = []): Response
+    {
+        $service = $this->c->upgradeService();
+        $report = null;
+        if ($target !== '') {
+            try {
+                $report = $service->report($target, $this->c->clock()->now());
+            } catch (\UnexpectedValueException $e) {
+                $messages[] = $e->getMessage();
+            }
+        }
+        return $this->render('sentinel/upgrades.html.twig', [
+            'manifests' => $service->store()->all(),
+            'installed' => $service->installedVersion(),
+            'target' => $target,
+            'report' => $report,
+            'predictions' => $this->c->findings()->predictionCounts(),
+            'upload_dir' => $service->store()->uploadDir(),
+            'onc_enabled' => in_array(ModeId::UsOnc, $this->c->settings()->enabledModes(), true),
+            'messages' => $messages,
+            'can_admin' => $this->can('admin'),
+        ], 'upgrades');
+    }
+
+    private function uploadManifest(Request $request): Response
+    {
+        if (!$this->can('admin')) {
+            return $this->upgrades('', ['You do not have permission to add a release manifest.']);
+        }
+        $file = $request->files->get('manifest');
+        if (!$file instanceof UploadedFile || !$file->isValid()) {
+            return $this->upgrades('', ['Choose a release manifest file to upload.']);
+        }
+        if ($file->getSize() > ManifestStore::MAX_BYTES) {
+            return $this->upgrades('', ['Release manifest is too large']);
+        }
+        $json = file_get_contents($file->getPathname());
+        try {
+            $manifest = $this->c->manifestStore()->save($json === false ? '' : $json);
+        } catch (\UnexpectedValueException $e) {
+            return $this->upgrades('', [$e->getMessage()]);
+        } catch (\RuntimeException $e) {
+            $this->c->logger()->error('Sentinel could not save a release manifest', ['exception' => $e]);
+            return $this->upgrades('', ['The release manifest could not be saved.']);
+        }
+        return $this->redirect('upgrades', ['target' => $manifest->openemrVersion]);
+    }
+
+    private function raisePredicted(Request $request): Response
+    {
+        $target = $request->request->getString('target');
+        if (!$this->can('admin')) {
+            return $this->upgrades($target, ['You do not have permission to raise pre-upgrade findings.']);
+        }
+        $now = $this->c->clock()->now();
+        try {
+            $service = $this->c->upgradeService();
+            $counts = $service->raiseFindings($service->report($target, $now), $now);
+        } catch (\UnexpectedValueException $e) {
+            return $this->upgrades($target, [$e->getMessage()]);
+        }
+        return $this->upgrades($target, [sprintf(
+            '%d pre-upgrade findings raised, %d already open. %d hits name a whole list or layout and are checked after the upgrade.',
+            $counts['created'],
+            $counts['existing'],
+            $counts['broad'],
+        )]);
     }
 
     /**

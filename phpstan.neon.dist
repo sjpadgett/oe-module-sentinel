@@ -17,5 +17,6 @@ parameters:
     - src
     - tests
     - public
+    - bin
     - ModuleManagerListener.php
     - openemr.bootstrap.php

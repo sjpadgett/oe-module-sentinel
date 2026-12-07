@@ -22,7 +22,7 @@ use OpenEMR\Modules\Sentinel\Scan\WatchList;
 
 final class LayoutScanner implements ScannerInterface
 {
-    private const COLUMNS = ['title', 'group_id', 'data_type', 'list_id', 'uor', 'edit_options'];
+    public const COLUMNS = ['title', 'group_id', 'data_type', 'list_id', 'uor', 'edit_options'];
 
     public static function scope(string $formId): string
     {

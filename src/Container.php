@@ -49,6 +49,9 @@ use OpenEMR\Modules\Sentinel\Scan\Scanner\TerminologyScanner;
 use OpenEMR\Modules\Sentinel\Settings\SettingsRepository;
 use OpenEMR\Modules\Sentinel\State\Differ;
 use OpenEMR\Modules\Sentinel\State\StateRepository;
+use OpenEMR\Modules\Sentinel\Upgrade\ManifestStore;
+use OpenEMR\Modules\Sentinel\Upgrade\UpgradeImpact;
+use OpenEMR\Modules\Sentinel\Upgrade\UpgradeService;
 use OpenEMR\Modules\Sentinel\Workflow\FindingRepository;
 use OpenEMR\Modules\Sentinel\Workflow\FindingService;
 use OpenEMR\Modules\Sentinel\Workflow\ModePolicies;
@@ -151,6 +154,24 @@ final class Container
         }
         $dirs[] = $this->moduleDir() . '/manifests';
         return $dirs;
+    }
+
+    public function manifestStore(): ManifestStore
+    {
+        return new ManifestStore($this->manifestDirs());
+    }
+
+    public function upgradeService(): UpgradeService
+    {
+        return new UpgradeService(
+            $this->manifestStore(),
+            new UpgradeImpact(new RuleMatcher(), $this->policies()),
+            $this->rulePacks(),
+            $this->settings(),
+            new StateRepository(),
+            $this->findingService(),
+            $this->openemrVersion(),
+        );
     }
 
     /**

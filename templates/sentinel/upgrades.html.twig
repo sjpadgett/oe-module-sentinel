@@ -1,0 +1,128 @@
+{#
+ # Clinical Safety Sentinel: release manifests and pre-upgrade impact
+ #
+ # @package   OpenEMR
+ # @link      https://www.open-emr.org
+ # @author    Jerry Padgett <sjpadgett@gmail.com>
+ # @copyright Copyright (c) 2026 Jerry Padgett <sjpadgett@gmail.com>
+ # @license   https://github.com/openemr/openemr/blob/master/LICENSE GNU General Public License 3
+ #}
+{% extends "sentinel/layout.html.twig" %}
+{% macro hits_table(hits, onc_enabled) %}
+<div class="table-responsive">
+<table class="table table-sm small mb-3">
+    <thead><tr><th>{{ "Rule"|xlt }}</th><th>{{ "Item"|xlt }}</th><th>{{ "Change"|xlt }}</th><th>{{ "From"|xlt }}</th>{% if onc_enabled %}<th>{{ "Criteria"|xlt }}</th>{% endif %}<th>{{ "Suggested severity"|xlt }}</th></tr></thead>
+    {% for h in hits %}
+        <tr>
+            <td><strong>{{ h.rule.id|text }}</strong><div class="text-muted">{{ h.rule.title|text }}</div></td>
+            <td><code>{{ h.change.key|text }}</code>{% if not h.exact %}<div class="text-muted">{{ "whole list or layout"|xlt }}</div>{% endif %}</td>
+            <td>{{ h.change.kind.value|text }}</td>
+            <td>{{ h.script ? h.script|text : "code"|xlt }}</td>
+            {% if onc_enabled %}<td>{% for c in h.criteria %}<span class="badge badge-secondary">{{ c|text }}</span> {% endfor %}</td>{% endif %}
+            <td>{{ h.rule.suggestedSeverity.label|xlt }}</td>
+        </tr>
+    {% endfor %}
+</table>
+</div>
+{% endmacro %}
+{% block content %}
+<p class="text-muted" style="max-width:60rem">{{ "Before upgrading, compare this site with the release manifest of the target version. Sentinel lists the core files the upgrade replaces, the watched settings its database scripts change, and the approved rules those changes trigger. Pre-upgrade findings can then be assessed before the upgrade; the scan after the upgrade confirms each one."|xlt }}</p>
+
+<div class="row">
+<div class="col-lg-7">
+    <h5>{{ "Release manifests"|xlt }}</h5>
+    <table class="table table-sm">
+        <thead><tr><th>{{ "OpenEMR"|xlt }}</th><th>{{ "Files"|xlt }}</th><th>{{ "Upgrade scripts"|xlt }}</th><th>{{ "Checksum"|xlt }}</th><th>{{ "Pre-upgrade findings"|xlt }}</th><th></th></tr></thead>
+        {% for m in manifests %}
+            {% set p = predictions[m.version] ?? null %}
+            <tr{{ m.version == target ? ' class="table-active"' : '' }}>
+                <td>{{ m.version|text }}{% if m.version == installed %} <span class="badge badge-info">{{ "installed"|xlt }}</span>{% endif %}
+                    {% if m.source %}<div class="small text-muted">{{ m.source|text }}</div>{% endif %}</td>
+                <td>{{ m.files|text }}</td>
+                <td>{{ m.scripts|text }}</td>
+                <td>{% if m.error %}<span class="text-danger">{{ m.error|xlt }}</span>{% elseif m.verified %}<span class="text-success">{{ "Verified"|xlt }}</span>{% else %}<span class="text-warning">{{ "None (older format)"|xlt }}</span>{% endif %}</td>
+                <td>{% if p %}{{ p.total|text }} <span class="small text-muted">({{ p.confirmed|text }} {{ "confirmed"|xlt }}, {{ p.closed|text }} {{ "signed off"|xlt }})</span>{% endif %}</td>
+                <td>{% if not m.error and m.version != installed %}<a class="btn btn-sm btn-outline-primary" href="{{ self|attr }}?action=upgrades&target={{ m.version|attr_url }}">{{ "Impact"|xlt }}</a>{% endif %}</td>
+            </tr>
+        {% else %}
+            <tr><td colspan="6" class="text-muted">{{ "No release manifests yet."|xlt }}</td></tr>
+        {% endfor %}
+    </table>
+</div>
+<div class="col-lg-5">
+    <h5>{{ "Add a manifest"|xlt }}</h5>
+    {% if can_admin %}
+    <form method="post" action="{{ self|attr }}?action=upload_manifest" enctype="multipart/form-data" class="mb-2">
+        <input type="hidden" name="csrf_token_form" value="{{ csrf|attr }}">
+        <div class="input-group input-group-sm">
+            <input type="file" name="manifest" accept=".json,application/json" class="form-control form-control-sm" required>
+            <div class="input-group-append"><button class="btn btn-primary">{{ "Upload"|xlt }}</button></div>
+        </div>
+    </form>
+    {% endif %}
+    <p class="small text-muted">{{ "Manifests for each OpenEMR release are published with Sentinel's releases on GitHub, with a build attestation you can check using gh attestation verify. You can also build one yourself on an unmodified copy of a release with bin/console sentinel:manifest. Only manifests with a valid checksum are accepted. Saved to"|xlt }} <code>{{ upload_dir|text }}</code>.</p>
+</div>
+</div>
+
+{% if report %}
+<h4 class="mt-4">{{ "Upgrading"|xlt }} {{ report.installedVersion|text }} → {{ report.targetVersion|text }}</h4>
+
+<div class="row text-center my-3">
+    <div class="col"><div class="h3 mb-0">{{ report.hits|length|text }}</div><div class="small text-muted">{{ "rule hits"|xlt }}</div></div>
+    <div class="col"><div class="h3 mb-0">{{ (report.fileCounts.modified + report.fileCounts.added + report.fileCounts.removed)|text }}</div><div class="small text-muted">{{ "core files changed"|xlt }} ({{ report.fileCounts.modified|text }} / {{ report.fileCounts.added|text }} / {{ report.fileCounts.removed|text }})</div></div>
+    <div class="col"><div class="h3 mb-0">{{ report.scripts|length|text }}</div><div class="small text-muted">{{ "database upgrade scripts"|xlt }}</div></div>
+    <div class="col"><div class="h3 mb-0{{ report.conflicts ? ' text-danger' : '' }}">{{ report.baseAvailable ? report.conflicts|length|text : '–' }}</div><div class="small text-muted">{{ "local changes overwritten"|xlt }}</div></div>
+</div>
+
+{% if not report.baseAvailable %}
+    <div class="alert alert-warning">{{ "There is no manifest for the installed version, so Sentinel compared the installed files directly with the target. Local changes cannot be told apart from the release, and any local change shows as a change the upgrade makes. Add the manifest for"|xlt }} {{ report.installedVersion|text }} {{ "for a precise report."|xlt }}</div>
+{% elseif report.conflicts %}
+    <div class="alert alert-danger">
+        <strong>{{ "These locally changed files will be replaced by the upgrade."|xlt }}</strong> {{ "Re-apply or retire each change deliberately, and review its safety impact."|xlt }}
+        <ul class="mb-0 mt-1">{% for path in report.conflicts %}<li><code>{{ path|text }}</code></li>{% endfor %}</ul>
+    </div>
+{% endif %}
+
+{% if report.hits %}
+    {% if can_admin %}
+    <form method="post" action="{{ self|attr }}?action=raise_predicted" class="mb-3">
+        <input type="hidden" name="csrf_token_form" value="{{ csrf|attr }}">
+        <input type="hidden" name="target" value="{{ report.targetVersion|attr }}">
+        <button class="btn btn-primary btn-sm">{{ "Raise pre-upgrade findings"|xlt }}</button>
+        <small class="text-muted ml-2">{{ "One finding per rule and item, assessed like any other. Running it again raises nothing twice."|xlt }}</small>
+    </form>
+    {% endif %}
+
+    <h5>{{ "By hazard area"|xlt }}</h5>
+    {% for area, hits in report.byHazardArea %}
+        <h6 class="mt-3">{{ area|text }} <span class="badge badge-light">{{ hits|length|text }}</span></h6>
+        {{ _self.hits_table(hits, onc_enabled) }}
+    {% endfor %}
+
+    {% if onc_enabled and report.byCriterion %}
+    <h5 class="mt-4">{{ "By certified criterion"|xlt }}</h5>
+    <table class="table table-sm small" style="max-width:40rem">
+        <thead><tr><th>{{ "Criterion"|xlt }}</th><th>{{ "Rule hits"|xlt }}</th><th>{{ "Rules"|xlt }}</th></tr></thead>
+        {% for criterion, hits in report.byCriterion %}
+            <tr><td>{{ criterion|text }}</td><td>{{ hits|length|text }}</td><td>{{ hits|map(h => h.rule.id)|reduce((carry, id) => id in carry ? carry : carry|merge([id]), [])|join(', ')|text }}</td></tr>
+        {% endfor %}
+    </table>
+    {% endif %}
+{% else %}
+    <div class="alert alert-success">{{ "No approved rule is triggered by this upgrade."|xlt }}</div>
+{% endif %}
+
+<div class="row mt-3">
+    <div class="col-lg-6">
+        <h6>{{ "Database upgrade scripts that will run"|xlt }}</h6>
+        {% if report.scripts %}<ol class="small">{% for s in report.scripts %}<li><code>{{ s|text }}</code></li>{% endfor %}</ol>{% else %}<p class="small text-muted">{{ "None."|xlt }}</p>{% endif %}
+        {% if report.schemaTables %}<p class="small">{{ "Tables whose structure changes"|xlt }}: {% for t in report.schemaTables %}<code>{{ t|text }}</code>{{ not loop.last ? ', ' : '' }}{% endfor %}</p>{% endif %}
+    </div>
+    <div class="col-lg-6">
+        <h6>{{ "Not covered by a rule"|xlt }}</h6>
+        <p class="small">{{ report.unmatchedFiles|text }} {{ "changed core files match no approved rule. They are recorded by the scan after the upgrade but raise no finding."|xlt }}</p>
+        {% if report.baseAvailable %}<p class="small">{{ report.localChanges|length|text }} {{ "installed files differ from the installed release."|xlt }}</p>{% endif %}
+    </div>
+</div>
+{% endif %}
+{% endblock %}

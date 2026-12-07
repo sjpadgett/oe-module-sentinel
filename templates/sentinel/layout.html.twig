@@ -29,7 +29,7 @@
         <small class="text-muted">{{ "Modes"|xlt }}: {{ enabled_modes|join(", ")|text }} &middot; OpenEMR {{ version|text }}</small>
     </div>
     <ul class="nav nav-tabs mt-2 mb-3">
-        {% for key, label in {"overview": "Overview", "findings": "Review queue", "readiness": "Readiness", "rules": "Rule packs", "scans": "Scans", "reports": "Reports", "settings": "Settings"} %}
+        {% for key, label in {"overview": "Overview", "findings": "Review queue", "readiness": "Readiness", "rules": "Rule packs", "scans": "Scans", "upgrades": "Upgrades", "reports": "Reports", "settings": "Settings"} %}
             <li class="nav-item"><a class="nav-link{{ nav == key ? ' active' : '' }}" href="{{ self|attr }}?action={{ key|attr_url }}">{{ label|xlt }}</a></li>
         {% endfor %}
     </ul>

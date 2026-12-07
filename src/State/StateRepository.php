@@ -94,6 +94,20 @@ final class StateRepository
         return $out;
     }
 
+    /**
+     * Fingerprints of one scope, without content.
+     *
+     * @return array<string, string> item key => hash
+     */
+    public function hashes(string $scope): array
+    {
+        $out = [];
+        foreach (RowValue::rows(QueryUtils::fetchRecords('SELECT `item_key`, `content_hash` FROM `mod_sentinel_state` WHERE `scope` = ?', [$scope])) as $row) {
+            $out[RowValue::get($row, 'item_key') ?? ''] = RowValue::get($row, 'content_hash') ?? '';
+        }
+        return $out;
+    }
+
     public function save(SnapshotItem $item, \DateTimeImmutable $now): void
     {
         QueryUtils::sqlStatementThrowException(

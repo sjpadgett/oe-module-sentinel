@@ -112,6 +112,9 @@ CREATE TABLE `mod_sentinel_finding` (
   `signed_off_at` DATETIME DEFAULT NULL,
   `signoff_registration` VARCHAR(64) DEFAULT NULL,
   `mode_data_json` MEDIUMTEXT COMMENT 'Mode-specific fields as JSON (US ONC: criteria, certification impact, SED review)',
+  `upgrade_target` VARCHAR(32) DEFAULT NULL COMMENT 'Pre-upgrade finding: release it was predicted from',
+  `expected_hash` VARCHAR(64) DEFAULT NULL COMMENT 'Pre-upgrade finding: fingerprint the upgrade should produce, or removed',
+  `confirmed_change_id` BIGINT UNSIGNED DEFAULT NULL COMMENT 'Pre-upgrade finding: change seen after the upgrade',
   `created_at` DATETIME NOT NULL,
   `updated_at` DATETIME NOT NULL,
   PRIMARY KEY (`id`),
@@ -225,4 +228,16 @@ CREATE TABLE `mod_sentinel_test_result` (
   PRIMARY KEY (`id`),
   KEY `finding_id` (`finding_id`)
 ) ENGINE=InnoDB COMMENT='US ONC criterion re-test results';
+#EndIf
+
+#IfMissingColumn mod_sentinel_finding upgrade_target
+ALTER TABLE `mod_sentinel_finding` ADD COLUMN `upgrade_target` VARCHAR(32) DEFAULT NULL COMMENT 'Pre-upgrade finding: release it was predicted from';
+#EndIf
+
+#IfMissingColumn mod_sentinel_finding expected_hash
+ALTER TABLE `mod_sentinel_finding` ADD COLUMN `expected_hash` VARCHAR(64) DEFAULT NULL COMMENT 'Pre-upgrade finding: fingerprint the upgrade should produce, or removed';
+#EndIf
+
+#IfMissingColumn mod_sentinel_finding confirmed_change_id
+ALTER TABLE `mod_sentinel_finding` ADD COLUMN `confirmed_change_id` BIGINT UNSIGNED DEFAULT NULL COMMENT 'Pre-upgrade finding: change seen after the upgrade';
 #EndIf

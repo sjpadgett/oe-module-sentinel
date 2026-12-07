@@ -14,6 +14,7 @@ declare(strict_types=1);
 
 namespace OpenEMR\Modules\Sentinel\Workflow;
 
+use OpenEMR\Modules\Sentinel\Domain\ChangeKind;
 use OpenEMR\Modules\Sentinel\Domain\ControlType;
 use OpenEMR\Modules\Sentinel\Domain\FindingState;
 use OpenEMR\Modules\Sentinel\Domain\Severity;
@@ -41,22 +42,80 @@ final readonly class FindingService
     public function raise(int $changeId, Change $change, Rule $rule, RulePack $pack, \DateTimeImmutable $now): ?int
     {
         $latest = $this->findings->latestFor($rule->id, $change->source, $change->key);
+        $differsFromPrediction = false;
+        if ($latest !== null && $latest->awaitingUpgrade()) {
+            if (self::confirms($latest, $change)) {
+                $this->findings->update($latest->id, ['confirmed_change_id' => $changeId, 'updated_at' => $now->format('Y-m-d H:i:s')]);
+                $this->findings->appendEvent($latest->id, $latest->state, $latest->state, null, $now, [
+                    'event' => 'upgrade_confirmed',
+                    'change_id' => $changeId,
+                    'change_kind' => $change->kind->value,
+                ]);
+                return null;
+            }
+            $differsFromPrediction = true;
+        }
         if ($latest !== null && !$latest->state->isClosed()) {
             $this->findings->appendEvent($latest->id, $latest->state, $latest->state, null, $now, [
-                'event' => 'changed_again',
+                'event' => $differsFromPrediction ? 'differs_from_prediction' : 'changed_again',
                 'change_id' => $changeId,
                 'change_kind' => $change->kind->value,
                 'changed_fields' => $change->changedFields,
             ]);
             return null;
         }
-        if ($latest !== null && !$rule->reopen) {
+        if ($latest !== null && !$rule->reopen && !$differsFromPrediction) {
             return null;
         }
+        return $this->insertFinding($changeId, $change, $rule, $pack, $now, $latest?->id, [], ['event' => 'raised']);
+    }
+
+    /**
+     * Raise a finding for a change an upgrade is expected to make, so it can be
+     * assessed before the upgrade. The scan after the upgrade confirms it.
+     *
+     * @param ?string $expectedHash fingerprint the upgrade should produce, "removed", or null for any change
+     * @return ?int the new finding's ID, or null when the same prediction is already open
+     */
+    public function raisePredicted(int $changeId, Change $change, Rule $rule, RulePack $pack, string $target, ?string $expectedHash, \DateTimeImmutable $now): ?int
+    {
+        if ($this->findings->pendingPrediction($rule->id, $change->source, $change->key, $target) !== null) {
+            return null;
+        }
+        return $this->insertFinding(
+            $changeId,
+            $change,
+            $rule,
+            $pack,
+            $now,
+            null,
+            ['upgrade_target' => $target, 'expected_hash' => $expectedHash],
+            ['event' => 'predicted', 'upgrade_target' => $target, 'expected_hash' => $expectedHash],
+        );
+    }
+
+    /**
+     * Whether a change seen after an upgrade is the one a pre-upgrade finding predicted.
+     */
+    public static function confirms(Finding $prediction, Change $change): bool
+    {
+        if ($prediction->expectedHash === null) {
+            return true;
+        }
+        $actual = $change->kind === ChangeKind::Removed ? 'removed' : $change->afterHash;
+        return $actual === $prediction->expectedHash;
+    }
+
+    /**
+     * @param array<string, string|int|null> $extraColumns
+     * @param array<string, mixed>           $event
+     */
+    private function insertFinding(int $changeId, Change $change, Rule $rule, RulePack $pack, \DateTimeImmutable $now, ?int $reopens, array $extraColumns, array $event): int
+    {
         $modeData = $this->policies->for($pack->mode)->annotate($rule, $change, $now);
         $id = $this->findings->insert([
             'change_id' => $changeId,
-            'reopens_finding_id' => $latest?->id,
+            'reopens_finding_id' => $reopens,
             'mode' => $pack->mode->value,
             'rulepack' => $pack->name,
             'rule_id' => $rule->id,
@@ -72,16 +131,17 @@ final readonly class FindingService
             'created_at' => $now->format('Y-m-d H:i:s'),
             'updated_at' => $now->format('Y-m-d H:i:s'),
             'mode_data_json' => $modeData === [] ? null : json_encode($modeData, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
+            ...$extraColumns,
         ]);
         $this->findings->appendEvent($id, null, FindingState::Open, null, $now, [
-            'event' => 'raised',
+            ...$event,
             'rulepack' => $pack->name . ' v' . $pack->version,
             'rule' => $rule->id . ' v' . $rule->version,
             'change_id' => $changeId,
             'change_kind' => $change->kind->value,
             'changed_fields' => $change->changedFields,
             'suggested_severity' => $rule->suggestedSeverity->value,
-            'reopens_finding_id' => $latest?->id,
+            'reopens_finding_id' => $reopens,
             'mode_data' => $modeData,
         ]);
         return $id;

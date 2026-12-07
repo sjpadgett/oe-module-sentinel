@@ -28,6 +28,7 @@ use OpenEMR\Modules\Sentinel\Modes\Readiness\ReadinessCheck;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\CodeScanner;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\RowValue;
 use OpenEMR\Modules\Sentinel\Settings\SettingsRepository;
+use OpenEMR\Modules\Sentinel\Upgrade\ReleaseManifest;
 use OpenEMR\Modules\Sentinel\Workflow\Finding;
 use OpenEMR\Modules\Sentinel\Workflow\FindingRepository;
 use Psr\Clock\ClockInterface;

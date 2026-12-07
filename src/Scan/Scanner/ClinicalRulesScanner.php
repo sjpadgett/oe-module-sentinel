@@ -24,7 +24,7 @@ final class ClinicalRulesScanner implements ScannerInterface
 {
     public const SCOPE = 'clinical_rule';
 
-    private const COLUMNS = [
+    public const COLUMNS = [
         'active_alert_flag', 'passive_alert_flag', 'patient_reminder_flag', 'cqm_flag', 'amc_flag',
         'developer', 'funding_source', 'bibliographic_citation', 'release_version', 'web_reference',
     ];

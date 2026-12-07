@@ -1,0 +1,78 @@
+# Builds a release manifest for each OpenEMR release tag: the fingerprint of
+# every core file, and the watched rows each database upgrade script writes.
+# Sites use them for the US ONC certified-build check and for pre-upgrade
+# impact (Upgrades screen, bin/console sentinel:impact).
+#
+# Every manifest carries a SHA-256 checksum of its content, and the workflow
+# adds a signed build provenance attestation. Check a downloaded manifest with:
+#   gh attestation verify openemr-8.1.0.json -R sjpadgett/oe-module-sentinel
+#
+# Run it by hand (Actions > Release manifests > Run workflow), or publish a
+# Sentinel release and the manifests are attached to it.
+name: Release manifests
+
+on:
+  workflow_dispatch:
+    inputs:
+      tags:
+        description: OpenEMR release tags, separated by spaces
+        required: true
+        default: v8_1_0 v8_2_0 v8_3_0 v8_4_0 v8_4_1 v8_5_0
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      DEFAULT_TAGS: v8_1_0 v8_2_0 v8_3_0 v8_4_0 v8_4_1 v8_5_0
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          coverage: none
+
+      - name: Build manifests
+        env:
+          TAGS: ${{ github.event.inputs.tags }}
+        run: |
+          set -euo pipefail
+          tags="${TAGS:-$DEFAULT_TAGS}"
+          mkdir -p dist
+          for tag in $tags; do
+            if ! [[ "$tag" =~ ^v[0-9]+(_[0-9]+)+$ ]]; then
+              echo "::error::Not an OpenEMR release tag: $tag"
+              exit 1
+            fi
+            git clone --quiet --depth 1 --branch "$tag" https://github.com/openemr/openemr.git "src-$tag"
+            commit="$(git -C "src-$tag" rev-parse --short HEAD)"
+            php bin/build-manifest.php --root="src-$tag" --out=dist/manifest.json --source="openemr/openemr@$tag ($commit)"
+            version="$(php -r 'echo json_decode(file_get_contents("dist/manifest.json"), true)["openemr_version"];')"
+            mv dist/manifest.json "dist/openemr-$version.json"
+            rm -rf "src-$tag"
+          done
+          (cd dist && sha256sum openemr-*.json > SHA256SUMS)
+          cat dist/SHA256SUMS
+
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/openemr-*.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-manifests
+          path: dist/
+
+      - name: Attach to the Sentinel release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$RELEASE_TAG" dist/* --clobber

@@ -18,6 +18,7 @@ use OpenEMR\Events\Codes\CodeTypeInstalledEvent;
 use OpenEMR\Events\Command\CommandRunnerFilterEvent;
 use OpenEMR\Events\Core\SQLUpgradeEvent;
 use OpenEMR\Menu\MenuEvent;
+use OpenEMR\Modules\Sentinel\Command\ImpactCommand;
 use OpenEMR\Modules\Sentinel\Command\ManifestCommand;
 use OpenEMR\Modules\Sentinel\Command\ReadinessCommand;
 use OpenEMR\Modules\Sentinel\Command\ScanCommand;
@@ -102,6 +103,7 @@ final class Bootstrap
         $event->setCommand(ScanCommand::class, new ScanCommand());
         $event->setCommand(ReadinessCommand::class, new ReadinessCommand());
         $event->setCommand(ManifestCommand::class, new ManifestCommand());
+        $event->setCommand(ImpactCommand::class, new ImpactCommand());
     }
 
     /**

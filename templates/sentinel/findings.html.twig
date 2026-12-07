@@ -41,7 +41,7 @@
         <tr>
             <td>SEN-{{ f.id|text }}</td>
             <td><a href="{{ self|attr }}?action=finding&id={{ f.id|attr_url }}">{{ f.title|text }}</a>
-                {% if f.mode.value == 'us_onc' %}<span class="badge badge-info ml-1">{{ "US ONC"|xlt }}</span>{% for c in criteria[f.id] ?? [] %} <span class="badge badge-secondary">{{ c|text }}</span>{% endfor %}{% endif %}</td>
+                {% if f.upgradeTarget %}<span class="badge {{ f.awaitingUpgrade ? 'badge-warning' : 'badge-success' }} ml-1">{{ (f.awaitingUpgrade ? "Pre-upgrade" : "Upgrade confirmed")|xlt }} {{ f.upgradeTarget|text }}</span>{% endif %}{% if f.mode.value == 'us_onc' %}<span class="badge badge-info ml-1">{{ "US ONC"|xlt }}</span>{% for c in criteria[f.id] ?? [] %} <span class="badge badge-secondary">{{ c|text }}</span>{% endfor %}{% endif %}</td>
             <td>{{ f.hazardArea|text }}</td>
             <td>{{ f.state.label|xlt }}</td>
             <td>{{ f.suggestedSeverity.label|xlt }}</td>

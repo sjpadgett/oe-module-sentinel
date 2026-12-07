@@ -1,10 +1,11 @@
 <?php
 
 /**
- * Writes a release manifest (file fingerprints) from the installed code tree.
+ * Writes a release manifest from the installed code tree: the fingerprint of
+ * every core file, and what each database upgrade script changes.
  *
- * Run it on an unmodified copy of a certified release to produce the manifest
- * that the US ONC certified-build check compares sites against.
+ * Run it on an unmodified copy of a release. bin/build-manifest.php does the
+ * same without OpenEMR running, for CI.
  *
  * @package   OpenEMR
  * @link      https://www.open-emr.org
@@ -18,9 +19,8 @@ declare(strict_types=1);
 namespace OpenEMR\Modules\Sentinel\Command;
 
 use OpenEMR\Modules\Sentinel\Container;
-use OpenEMR\Modules\Sentinel\Modes\UsOnc\ReleaseManifest;
-use OpenEMR\Modules\Sentinel\Scan\Scanner\CodeScanner;
-use OpenEMR\Modules\Sentinel\Scan\WatchList;
+use OpenEMR\Modules\Sentinel\Upgrade\ManifestBuilder;
+use OpenEMR\Modules\Sentinel\Upgrade\ReleaseManifest;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
@@ -31,18 +31,16 @@ final class ManifestCommand extends Command
     protected function configure(): void
     {
         $this->setName('sentinel:manifest')
-            ->setDescription('Write a release manifest of core file fingerprints for the certified-build check')
-            ->addOption('output', 'o', InputOption::VALUE_REQUIRED, 'File to write; defaults to the site manifests folder');
+            ->setDescription('Write a release manifest (core file fingerprints and upgrade script changes) from this install')
+            ->addOption('output', 'o', InputOption::VALUE_REQUIRED, 'File to write; defaults to the site manifests folder')
+            ->addOption('source', null, InputOption::VALUE_REQUIRED, 'Where the code came from, recorded in the manifest', '');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $c = Container::instance();
-        $files = [];
-        foreach ((new CodeScanner($c->projectDir()))->scan(new WatchList()) as $item) {
-            $files[$item->key] = $item->hash;
-        }
-        $manifest = new ReleaseManifest($c->openemrVersion(), $c->clock()->now()->format(DATE_ATOM), $files);
+        $source = $input->getOption('source');
+        $manifest = (new ManifestBuilder())->build($c->projectDir(), $c->clock()->now()->format(DATE_ATOM), is_string($source) ? $source : '');
         $target = $input->getOption('output');
         if (!is_string($target) || $target === '') {
             $dir = $c->manifestDirs()[0];
@@ -50,13 +48,19 @@ final class ManifestCommand extends Command
                 $output->writeln('<error>Could not create ' . $dir . '</error>');
                 return Command::FAILURE;
             }
-            $target = $dir . '/' . ReleaseManifest::fileName($c->openemrVersion());
+            $target = $dir . '/' . ReleaseManifest::fileName($manifest->openemrVersion);
         }
         if (file_put_contents($target, $manifest->toJson()) === false) {
             $output->writeln('<error>Could not write ' . $target . '</error>');
             return Command::FAILURE;
         }
-        $output->writeln(sprintf('Wrote %d file fingerprints for OpenEMR %s to %s', count($files), $c->openemrVersion(), $target));
+        $output->writeln(sprintf(
+            'Wrote %d file fingerprints and %d upgrade scripts for OpenEMR %s to %s',
+            count($manifest->files),
+            count($manifest->upgradeScripts),
+            $manifest->openemrVersion,
+            $target,
+        ));
         return Command::SUCCESS;
     }
 }
