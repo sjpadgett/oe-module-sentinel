@@ -23,6 +23,32 @@ Program. CHPL is authoritative for the certified criteria.
 Status: **0.2.0, phases 1–3** (the base engine, the UK & EU mode and the US ONC
 mode).
 
+## How a change flows
+
+```
+Detected ──▶ Finding raised ──▶ Assessed ──▶ Mitigated ──▶ Accepted ──▶ Signed off
+ hourly       only if an         hazard,       added          rating 3     password +
+ scan         approved rule      harm, 5×5     controls,      or less      registration;
+ compares     matches            risk          residual                    never the person
+ with last                                     rating                      who made the change
+
+US ONC adds: certification impact · SED review · re-test per criterion ·
+             certification lead approval · ONC-ACB reference
+```
+
+## Contents
+
+- [What it watches](#what-it-watches)
+- [Getting started](#getting-started)
+- [Try it in ten minutes](#try-it-in-ten-minutes)
+- [Rule packs](#rule-packs)
+- [Review workflow](#review-workflow)
+- [When scans run](#when-scans-run)
+- [Readiness (UK & EU)](#readiness-uk--eu) and [Readiness (US ONC)](#readiness-us-onc)
+- [Reports](#reports)
+- [Permissions](#permissions)
+- [Development](#development)
+
 ## What it watches
 
 Every scan reads each watched source and stores a fingerprint of every item.
@@ -45,6 +71,56 @@ does not flood the queue.
 
 Every change is recorded. A **finding** is raised only when a change matches a
 rule in an **approved** rule pack.
+
+## Getting started
+
+1. **Install.** Clone the module into your OpenEMR install:
+
+   ```sh
+   cd interface/modules/custom_modules
+   git clone https://github.com/sjpadgett/oe-module-sentinel.git
+   ```
+
+   Then in **Modules → Manage Modules**, register, install and enable it. The
+   background service is registered during install and switched on when the
+   module is enabled. To upgrade from 0.1.0, replace the files and use
+   **Upgrade** in Manage Modules. That runs `0_1_0-to-0_2_0_upgrade.sql`, which
+   adds the per-mode finding data and the re-test table.
+2. **Open it** from **Admin → Clinical Safety Sentinel**.
+3. **Settings.** Tick the modes you need. Choose the Clinical Safety Officer and
+   their registration number. Adjust the decision deadlines if your clinical risk
+   management plan says otherwise. With US ONC on, decide whether a separate
+   certification lead must approve re-tests (on by default) and the maximum
+   terminology age (12 months by default).
+4. **Permissions.** Under **Administration → ACL**, grant the `sentinel`
+   permissions to the right groups (see [Permissions](#permissions)).
+   Superusers already hold all four.
+5. **Approve rule packs.** On **Rule packs**, a user with sign-off permission
+   reads each pack and approves it with their password.
+6. **First scan.** On **Scans**, press **Scan now**. This records the starting
+   point. After that, scans run hourly on their own.
+
+## Try it in ten minutes
+
+1. In **Settings**, turn on the mode you want to try. Approve its pack under
+   **Rule packs**, then press **Scan now** once to set the starting point.
+2. Make a change Sentinel watches. For example:
+   - in **Admin → Forms → Lists**, open *Drug Route* and change a code;
+   - in **Admin → System → API Clients**, change a SMART app's scopes; or
+   - turn off audit logging in Globals.
+3. Press **Scan now** again. The change appears in **Review queue** as a new
+   finding, showing what changed before and after.
+4. Open it, fill in the assessment and move it through to Accepted. In US mode,
+   record a passing re-test for each criterion.
+5. Sign off as a different user from the one who made the change. In US mode
+   with dual sign-off, a certification lead approves the re-tests first, and
+   that lead can't also sign off.
+6. Open **Reports** and print the report for today's period. Your finding is
+   there with its full trail.
+
+To test sign-off properly you need at least two users with `sentinel|signoff`,
+because one person can't both make and approve a change. Put back anything you
+changed afterwards. That change shows up as a finding too.
 
 ## Rule packs
 
@@ -193,22 +269,15 @@ fingerprint of the report and the OpenEMR version.
 
 ## Permissions
 
-The ACL section is `sentinel`, with permissions `view`, `review`, `signoff`
-and `admin`. Superusers hold all four. Grant them to other groups under
-Administration → ACL.
+The ACL section is `sentinel`. Superusers hold all four permissions. Grant them
+to other groups under Administration → ACL.
 
-## Install
-
-1. Put the module in `interface/modules/custom_modules/oe-module-sentinel`.
-2. In **Modules → Manage Modules**, register, install and enable it. The
-   background service is registered during install and switched on when the
-   module is enabled.
-3. Open it from **Admin → Clinical Safety Sentinel**. In Settings, choose the
-   modes and set the CSO. Approve the packs, then run a first scan.
-
-To upgrade from 0.1.0, replace the files and use **Upgrade** in Manage Modules.
-That runs `0_1_0-to-0_2_0_upgrade.sql`, which adds the per-mode finding data and
-the re-test table.
+| Permission | Allows |
+|---|---|
+| `view` | See the queue, findings, readiness and reports |
+| `review` | Assess, mitigate and accept findings; add controls; record re-tests |
+| `signoff` | Sign off findings and reports, approve rule packs, approve certification, record attestations |
+| `admin` | Change settings; run a scan or the readiness checks on demand |
 
 ## Development
 
