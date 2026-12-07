@@ -40,31 +40,52 @@ final readonly class CodeScanner implements ScannerInterface
 
     public function scan(WatchList $watch): iterable
     {
-        $root = rtrim($this->projectDir, '/\\');
+        $root = rtrim(str_replace('\\', '/', $this->projectDir), '/');
         foreach (self::DIRECTORIES as $dir) {
-            $path = $root . DIRECTORY_SEPARATOR . $dir;
-            if (!is_dir($path)) {
-                continue;
-            }
-            $iterator = new \RecursiveIteratorIterator(
-                new \RecursiveDirectoryIterator($path, \FilesystemIterator::SKIP_DOTS),
-            );
-            foreach ($iterator as $file) {
-                if (!$file instanceof \SplFileInfo || !$file->isFile()) {
+            foreach (self::walk($root, $dir) as $relative) {
+                if (!in_array(strtolower(pathinfo($relative, PATHINFO_EXTENSION)), self::EXTENSIONS, true)) {
                     continue;
                 }
-                if (!in_array(strtolower($file->getExtension()), self::EXTENSIONS, true)) {
-                    continue;
-                }
-                $relative = str_replace('\\', '/', substr($file->getPathname(), strlen($root) + 1));
-                if (self::isExcluded($relative)) {
-                    continue;
-                }
-                $hash = hash_file('sha256', $file->getPathname());
+                $hash = hash_file('sha256', $root . '/' . $relative);
                 if ($hash === false) {
                     continue;
                 }
                 yield new SnapshotItem(SourceType::File, self::SCOPE, $relative, $hash, null);
+            }
+        }
+    }
+
+    /**
+     * Relative paths of the files under a directory, in sorted order.
+     *
+     * Reads each directory whole with scandir() rather than holding handles
+     * open with RecursiveDirectoryIterator, which loses entries on some
+     * network and container bind mounts (seen on Docker Desktop for Windows).
+     * Symbolic links to directories are not followed.
+     *
+     * @return \Generator<string>
+     */
+    private static function walk(string $root, string $relativeDir): \Generator
+    {
+        if (self::isExcluded($relativeDir . '/')) {
+            return;
+        }
+        $entries = is_dir($root . '/' . $relativeDir) ? scandir($root . '/' . $relativeDir) : false;
+        if ($entries === false) {
+            return;
+        }
+        foreach ($entries as $entry) {
+            if ($entry === '.' || $entry === '..') {
+                continue;
+            }
+            $relative = $relativeDir . '/' . $entry;
+            $path = $root . '/' . $relative;
+            if (is_dir($path)) {
+                if (!is_link($path)) {
+                    yield from self::walk($root, $relative);
+                }
+            } elseif (is_file($path) && !self::isExcluded($relative)) {
+                yield $relative;
             }
         }
     }

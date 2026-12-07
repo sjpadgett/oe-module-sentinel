@@ -14,6 +14,23 @@
         {% for c in cases %}<option value="{{ c.value|attr }}"{{ selected == c.value ? ' selected' : '' }}>{{ c.label|xlt }}</option>{% endfor %}
     </select>
 {% endmacro %}
+{% macro onc_assessment(onc, impacts, old) %}
+    <label class="small mb-0 mt-2">{{ "Certification impact"|xlt }}</label>
+    <select name="certification_impact" class="form-control form-control-sm">
+        <option value="">{{ "Choose"|xlt }}</option>
+        {% for i in impacts %}<option value="{{ i.value|attr }}"{{ (old.certification_impact ?? '') == i.value ? ' selected' : '' }}>{{ i.label|xlt }}</option>{% endfor %}
+    </select>
+    {% if onc.sedReview %}
+        <label class="small mb-0 mt-2">{{ "Does the SED (g)(3) evidence need updating for this workflow?"|xlt }}</label>
+        <select name="sed_impact" class="form-control form-control-sm">
+            <option value="">{{ "Choose"|xlt }}</option>
+            <option value="no"{{ (old.sed_impact ?? '') == 'no' ? ' selected' : '' }}>{{ "No, it still describes the workflow"|xlt }}</option>
+            <option value="yes"{{ (old.sed_impact ?? '') == 'yes' ? ' selected' : '' }}>{{ "Yes"|xlt }}</option>
+        </select>
+        <label class="small mb-0 mt-2">{{ "What needs updating (if yes)"|xlt }}</label>
+        <input name="sed_note" class="form-control form-control-sm" value="{{ (old.sed_note ?? '')|attr }}">
+    {% endif %}
+{% endmacro %}
 {% import _self as ui %}
 {% block content %}
 {% set r = f.effectiveRisk %}
@@ -79,8 +96,68 @@
         {% if f.justification %}<tr><th>{{ "Justification"|xlt }}</th><td>{{ f.justification|text }}</td></tr>{% endif %}
         {% if f.notHazardReason %}<tr><th>{{ "Not a hazard because"|xlt }}</th><td>{{ f.notHazardReason|text }}</td></tr>{% endif %}
         {% if f.safetyCaseRef %}<tr><th>{{ "Safety case reference"|xlt }}</th><td>{{ f.safetyCaseRef|text }}</td></tr>{% endif %}
-        {% if f.signedOffAt %}<tr><th>{{ "Signed off"|xlt }}</th><td>{{ (users[f.signedOffBy] ?? f.signedOffBy)|text }}, {{ "registration"|xlt }} {{ f.signoffRegistration|text }}, {{ f.signedOffAt|text }}</td></tr>{% endif %}
+        {% if f.signedOffAt %}<tr><th>{{ "Signed off"|xlt }}</th><td>{{ (users[f.signedOffBy] ?? f.signedOffBy)|text }}, {{ onc ? "credential"|xlt : "registration"|xlt }} {{ f.signoffRegistration|text }}, {{ f.signedOffAt|text }}</td></tr>{% endif %}
     </table>
+
+    {% if onc %}
+    <h5 class="mt-4">{{ "Certification (US ONC)"|xlt }}</h5>
+    <table class="table table-sm">
+        <tr><th style="width:30%">{{ "Criteria"|xlt }}</th><td>{% for c in onc.criteria %}<span class="badge badge-secondary">{{ c|text }}</span> {% else %}<span class="text-muted">{{ "None mapped"|xlt }}</span>{% endfor %}</td></tr>
+        {% if onc.obligation %}<tr><th>{{ "Obligation"|xlt }}</th><td>{{ onc.obligation|text }}</td></tr>{% endif %}
+        {% if onc.testTool %}<tr><th>{{ "Test"|xlt }}</th><td>{{ onc.testTool.label|xlt }}</td></tr>{% endif %}
+        <tr><th>{{ "SED (g)(3) review"|xlt }}</th><td>{{ onc.sedReview ? "Needed"|xlt : "Not needed"|xlt }}{% if onc.sedImpact is not null %}: {{ onc.sedImpact ? "evidence to update"|xlt : "evidence still accurate"|xlt }}{% endif %}{% if onc.sedNote %}<div class="small">{{ onc.sedNote|text }}</div>{% endif %}</td></tr>
+        <tr><th>{{ "Certification impact"|xlt }}</th><td>{{ onc.impact ? onc.impact.label|xlt : "Not assessed"|xlt }}</td></tr>
+        {% if onc.acbReference %}<tr><th>{{ "ONC-ACB notified"|xlt }}</th><td>{{ onc.acbReference|text }}</td></tr>{% endif %}
+        <tr><th>{{ "Certification lead"|xlt }}</th><td>{% if onc.certApprovedBy %}{{ (test_users[onc.certApprovedBy] ?? onc.certApprovedBy)|text }}, {{ onc.certApprovedAt|text }}{% else %}<span class="text-muted">{{ "Not approved"|xlt }}</span>{% endif %}</td></tr>
+        <tr><th>{{ "Real World Testing year"|xlt }}</th><td>{{ onc.rwtYear|text }}</td></tr>
+    </table>
+
+    <h6>{{ "Re-tests"|xlt }}</h6>
+    <table class="table table-sm small">
+        <thead><tr><th>{{ "Criterion"|xlt }}</th><th>{{ "Tool"|xlt }}</th><th>{{ "Outcome"|xlt }}</th><th>{{ "Run"|xlt }}</th><th>{{ "Evidence"|xlt }}</th><th>{{ "Recorded by"|xlt }}</th></tr></thead>
+        {% for t in tests %}
+            <tr><td>{{ t.criterion|text }}</td><td>{{ t.tool.label|xlt }}{% if t.toolVersion %} {{ t.toolVersion|text }}{% endif %}</td>
+                <td><span class="badge badge-{{ t.outcome.value == 'pass' ? 'success' : 'danger' }}">{{ t.outcome.label|xlt }}</span></td>
+                <td>{{ t.runAt|text }}</td><td>{{ t.evidence|text }}</td><td>{{ (test_users[t.recordedBy] ?? t.recordedBy)|text }}</td></tr>
+        {% else %}
+            <tr><td colspan="6" class="text-muted">{{ "No re-tests recorded."|xlt }}</td></tr>
+        {% endfor %}
+    </table>
+    {% if can_review and f.state.value != 'signed_off' %}
+        <form method="post" action="{{ self|attr }}?action=record_test" class="card card-body bg-light mb-3">
+            <input type="hidden" name="csrf_token_form" value="{{ csrf|attr }}">
+            <input type="hidden" name="id" value="{{ f.id|attr }}">
+            <div class="form-row">
+                <div class="col-md-4"><label class="small mb-0">{{ "Criterion"|xlt }}</label>
+                    {% if onc.criteria %}<select name="criterion" class="form-control form-control-sm">{% for c in onc.criteria %}<option value="{{ c|attr }}">{{ c|text }}</option>{% endfor %}</select>
+                    {% else %}<input name="criterion" class="form-control form-control-sm" placeholder="(b)(1)">{% endif %}</div>
+                <div class="col-md-5"><label class="small mb-0">{{ "Tool"|xlt }}</label>
+                    <select name="tool" class="form-control form-control-sm">{% for t in tools %}<option value="{{ t.value|attr }}"{{ onc.testTool and onc.testTool.value == t.value ? ' selected' : '' }}>{{ t.label|xlt }}</option>{% endfor %}</select></div>
+                <div class="col-md-3"><label class="small mb-0">{{ "Tool version"|xlt }}</label><input name="tool_version" class="form-control form-control-sm"></div>
+            </div>
+            <div class="form-row mt-2">
+                <div class="col-md-4"><label class="small mb-0">{{ "Outcome"|xlt }}</label>
+                    <select name="outcome" class="form-control form-control-sm">{% for o in outcomes %}<option value="{{ o.value|attr }}">{{ o.label|xlt }}</option>{% endfor %}</select></div>
+                <div class="col-md-4"><label class="small mb-0">{{ "Date run"|xlt }}</label><input type="date" name="run_at" value="{{ today|attr }}" class="form-control form-control-sm"></div>
+            </div>
+            <label class="small mb-0 mt-2">{{ "Evidence (report file, document ID or link)"|xlt }}</label><input name="evidence" class="form-control form-control-sm">
+            <div><button class="btn btn-sm btn-secondary mt-2">{{ "Record re-test"|xlt }}</button></div>
+        </form>
+    {% endif %}
+    {% if can_signoff and dual_signoff and f.state.value != 'signed_off' and onc.impact and onc.impact.needsRetest and not onc.certApprovedBy %}
+        <form method="post" action="{{ self|attr }}?action=approve_certification" class="card card-body mb-3">
+            <input type="hidden" name="csrf_token_form" value="{{ csrf|attr }}">
+            <input type="hidden" name="id" value="{{ f.id|attr }}">
+            <h6>{{ "Certification lead approval"|xlt }}</h6>
+            <p class="small text-muted mb-1">{{ "Confirms the re-test results show every affected criterion still meets its certification requirement. The person who signs off must be someone else."|xlt }}</p>
+            <div class="form-row">
+                <div class="col"><input name="comment" class="form-control form-control-sm" placeholder="{{ 'Comment (optional)'|xla }}"></div>
+                <div class="col"><input type="password" name="password" autocomplete="current-password" class="form-control form-control-sm" placeholder="{{ 'Your password'|xla }}"></div>
+            </div>
+            <div><button class="btn btn-sm btn-primary mt-2">{{ "Approve certification"|xlt }}</button></div>
+        </form>
+    {% endif %}
+    {% endif %}
 
     <h5 class="mt-4">{{ "Controls"|xlt }}</h5>
     {% for c in controls %}
@@ -127,9 +204,11 @@
             </div>
             <label class="small mb-0 mt-2">{{ "Safety case reference (optional)"|xlt }}</label>
             <input name="safety_case_ref" class="form-control form-control-sm" value="{{ (old.safety_case_ref ?? '')|attr }}">
+            {% if onc %}{{ ui.onc_assessment(onc, impacts, old) }}{% endif %}
         {% elseif target.value == 'not_hazard' %}
             <label class="small mb-0">{{ "Why this change is not a clinical hazard"|xlt }}</label>
             <textarea name="not_hazard_reason" rows="2" class="form-control form-control-sm">{{ (old.not_hazard_reason ?? '')|text }}</textarea>
+            {% if onc %}{{ ui.onc_assessment(onc, impacts, old) }}{% endif %}
         {% elseif target.value == 'mitigated' %}
             <p class="small text-muted mb-1">{{ "Rate the risk again with the added controls in place."|xlt }}</p>
             <div class="form-row">
@@ -144,8 +223,12 @@
                 <label class="small mb-0">{{ "Justification (required for a rating of 3)"|xlt }}</label>
                 <textarea name="justification" rows="2" class="form-control form-control-sm mb-2">{{ (old.justification ?? '')|text }}</textarea>
             {% endif %}
+            {% if onc and onc.impact and onc.impact.value == 'retest_notify' %}
+                <label class="small mb-0">{{ "ONC-ACB notification (date and reference)"|xlt }}</label>
+                <input name="acb_reference" class="form-control form-control-sm mb-2" value="{{ (old.acb_reference ?? onc.acbReference)|attr }}">
+            {% endif %}
             <div class="form-row">
-                <div class="col"><label class="small mb-0">{{ "Professional registration number"|xlt }}</label><input name="registration" class="form-control form-control-sm" value="{{ (old.registration ?? cso_registration)|attr }}"></div>
+                <div class="col"><label class="small mb-0">{{ onc ? "Credential or role (e.g. MD, certification lead)"|xlt : "Professional registration number"|xlt }}</label><input name="registration" class="form-control form-control-sm" value="{{ (old.registration ?? cso_registration)|attr }}"></div>
                 <div class="col"><label class="small mb-0">{{ "Your password"|xlt }}</label><input type="password" name="password" autocomplete="current-password" class="form-control form-control-sm"></div>
             </div>
             {% if not can_signoff %}<p class="small text-danger mt-1 mb-0">{{ "You do not have Sentinel sign-off permission."|xlt }}</p>{% endif %}

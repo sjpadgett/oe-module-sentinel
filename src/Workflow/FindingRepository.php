@@ -35,10 +35,14 @@ final class FindingRepository
      * @param list<FindingState> $states empty for all
      * @return list<Finding>
      */
-    public function list(array $states = [], ?string $hazardArea = null, int $limit = 500): array
+    public function list(array $states = [], ?string $hazardArea = null, int $limit = 500, ?ModeId $mode = null): array
     {
         $where = [];
         $binds = [];
+        if ($mode !== null) {
+            $where[] = '`mode` = ?';
+            $binds[] = $mode->value;
+        }
         if ($states !== []) {
             $where[] = '`state` IN (' . implode(', ', array_fill(0, count($states), '?')) . ')';
             foreach ($states as $state) {
@@ -222,6 +226,25 @@ final class FindingRepository
     }
 
     /**
+     * @return array<string, mixed>
+     */
+    private static function modeData(?string $json): array
+    {
+        if ($json === null || $json === '') {
+            return [];
+        }
+        $decoded = json_decode($json, true);
+        if (!is_array($decoded)) {
+            return [];
+        }
+        $out = [];
+        foreach ($decoded as $k => $v) {
+            $out[(string) $k] = $v;
+        }
+        return $out;
+    }
+
+    /**
      * @param array<mixed> $row
      */
     public static function hydrate(array $row): Finding
@@ -264,6 +287,7 @@ final class FindingRepository
             $str('signoff_registration'),
             $str('created_at'),
             $str('updated_at'),
+            self::modeData(RowValue::get($row, 'mode_data_json')),
         );
     }
 }

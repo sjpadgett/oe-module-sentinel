@@ -22,6 +22,9 @@ use OpenEMR\Modules\Sentinel\Domain\SourceType;
 
 final readonly class Finding
 {
+    /**
+     * @param array<string, mixed> $modeData mode-specific fields (US ONC: criteria, certification impact, SED review)
+     */
     public function __construct(
         public int $id,
         public int $changeId,
@@ -56,6 +59,7 @@ final readonly class Finding
         public string $signoffRegistration,
         public string $createdAt,
         public string $updatedAt,
+        public array $modeData = [],
     ) {
     }
 

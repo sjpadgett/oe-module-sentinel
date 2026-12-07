@@ -22,6 +22,8 @@ enum SourceType: string
     case Layout = 'layout';
     case ClinicalRule = 'clinical_rule';
     case Terminology = 'terminology';
+    case SmartClient = 'smart_client';
+    case DsiAttribute = 'dsi_attribute';
 
     public function label(): string
     {
@@ -32,6 +34,8 @@ enum SourceType: string
             self::Layout => 'Form layout',
             self::ClinicalRule => 'Clinical rule',
             self::Terminology => 'Terminology',
+            self::SmartClient => 'SMART app',
+            self::DsiAttribute => 'DSI source attribute',
         };
     }
 }

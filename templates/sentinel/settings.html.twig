@@ -15,8 +15,8 @@
     <p class="small text-muted">{{ "Base change tracking is always on. Each mode adds its own rule packs and readiness checks."|xlt }}</p>
     {% for m in modes %}
         <div class="form-check">
-            <input class="form-check-input" type="checkbox" name="modes[]" value="{{ m.value|attr }}" id="mode-{{ m.value|attr }}"{{ m.value in enabled ? ' checked' : '' }}{{ m.value == 'us_onc' ? ' disabled' : '' }}>
-            <label class="form-check-label" for="mode-{{ m.value|attr }}">{{ m.label|xlt }}{% if m.value == 'us_onc' %} <span class="text-muted">({{ "planned"|xlt }})</span>{% endif %}</label>
+            <input class="form-check-input" type="checkbox" name="modes[]" value="{{ m.value|attr }}" id="mode-{{ m.value|attr }}"{{ m.value in enabled ? ' checked' : '' }}>
+            <label class="form-check-label" for="mode-{{ m.value|attr }}">{{ m.label|xlt }}</label>
         </div>
     {% endfor %}
 
@@ -43,6 +43,21 @@
         <div class="col"><label class="small mb-0">{{ "Rating 1-2"|xlt }}</label><input type="number" min="1" name="due_low" class="form-control form-control-sm" value="{{ due.low|attr }}"></div>
     </div>
     <p class="small text-muted mt-1">{{ "Set these to match your clinical risk management plan. Before assessment, the rule's suggested severity sets the due date."|xlt }}</p>
+
+    {% if 'us_onc' in enabled %}
+    <h5 class="mt-4">{{ "US ONC"|xlt }}</h5>
+    <div class="form-check">
+        <input class="form-check-input" type="checkbox" name="onc_dual_signoff" value="1" id="onc-dual"{{ onc_dual_signoff ? ' checked' : '' }}>
+        <label class="form-check-label" for="onc-dual">{{ "A certification lead other than the signer must approve re-test results before sign-off"|xlt }}</label>
+    </div>
+    <div class="form-row mt-2">
+        <div class="col-md-5"><label class="small mb-0">{{ "Maximum age of RxNorm, SNOMED CT and ICD-10 releases (months)"|xlt }}</label>
+            <input type="number" min="1" name="terminology_months" class="form-control form-control-sm" value="{{ terminology_months|attr }}"></div>
+    </div>
+    <p class="small text-muted mt-1">{{ "Release manifests for the certified-build check are read from"|xlt }} <code>{{ manifest_dir|text }}</code>.</p>
+    {% else %}
+    <input type="hidden" name="onc_dual_signoff" value="{{ onc_dual_signoff ? '1' : '0' }}">
+    {% endif %}
     {% if can_admin %}<button class="btn btn-primary btn-sm mt-2">{{ "Save"|xlt }}</button>{% else %}<p class="text-muted">{{ "Only Sentinel administrators can change settings."|xlt }}</p>{% endif %}
 </form>
 {% endblock %}

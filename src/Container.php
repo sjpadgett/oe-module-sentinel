@@ -19,7 +19,6 @@ declare(strict_types=1);
 namespace OpenEMR\Modules\Sentinel;
 
 use OpenEMR\BC\ServiceContainer;
-use OpenEMR\Common\Twig\TwigContainer;
 use OpenEMR\Core\OEGlobalsBag;
 use OpenEMR\Modules\Sentinel\Attribution\AuditLogAttributor;
 use OpenEMR\Modules\Sentinel\Domain\ModeId;
@@ -27,6 +26,12 @@ use OpenEMR\Modules\Sentinel\Modes\ModeInterface;
 use OpenEMR\Modules\Sentinel\Modes\Readiness\AttestationRepository;
 use OpenEMR\Modules\Sentinel\Modes\Readiness\ReadinessService;
 use OpenEMR\Modules\Sentinel\Modes\UkEu\UkEuMode;
+use OpenEMR\Modules\Sentinel\Modes\UsOnc\CriteriaMap;
+use OpenEMR\Modules\Sentinel\Modes\UsOnc\OncReport;
+use OpenEMR\Modules\Sentinel\Modes\UsOnc\OncWorkflow;
+use OpenEMR\Modules\Sentinel\Modes\UsOnc\TestResultRepository;
+use OpenEMR\Modules\Sentinel\Modes\UsOnc\UsOncMode;
+use OpenEMR\Modules\Sentinel\Modes\UsOnc\UsOncPolicy;
 use OpenEMR\Modules\Sentinel\Reports\HazardLogExporter;
 use OpenEMR\Modules\Sentinel\Reports\ReportRepository;
 use OpenEMR\Modules\Sentinel\Rules\RuleMatcher;
@@ -35,15 +40,18 @@ use OpenEMR\Modules\Sentinel\Rules\RulePackRepository;
 use OpenEMR\Modules\Sentinel\Scan\ScanService;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\ClinicalRulesScanner;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\CodeScanner;
+use OpenEMR\Modules\Sentinel\Scan\Scanner\DsiAttributeScanner;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\GlobalsScanner;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\LayoutScanner;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\ListOptionsScanner;
+use OpenEMR\Modules\Sentinel\Scan\Scanner\SmartClientScanner;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\TerminologyScanner;
 use OpenEMR\Modules\Sentinel\Settings\SettingsRepository;
 use OpenEMR\Modules\Sentinel\State\Differ;
 use OpenEMR\Modules\Sentinel\State\StateRepository;
 use OpenEMR\Modules\Sentinel\Workflow\FindingRepository;
 use OpenEMR\Modules\Sentinel\Workflow\FindingService;
+use OpenEMR\Modules\Sentinel\Workflow\ModePolicies;
 use OpenEMR\Modules\Sentinel\Workflow\TransitionGuard;
 use OpenEMR\Services\VersionService;
 use Psr\Clock\ClockInterface;
@@ -109,7 +117,40 @@ final class Container
 
     public function findingService(): FindingService
     {
-        return new FindingService($this->findings(), new TransitionGuard(), $this->settings());
+        return new FindingService($this->findings(), new TransitionGuard(), $this->settings(), $this->policies());
+    }
+
+    public function policies(): ModePolicies
+    {
+        return new ModePolicies([
+            ModeId::UsOnc->value => new UsOncPolicy(new CriteriaMap(), $this->testResults(), $this->settings()),
+        ]);
+    }
+
+    public function testResults(): TestResultRepository
+    {
+        return new TestResultRepository();
+    }
+
+    public function oncWorkflow(): OncWorkflow
+    {
+        return new OncWorkflow($this->findings(), $this->testResults());
+    }
+
+    /**
+     * Folders searched for release manifests: the site documents folder first, then the module.
+     *
+     * @return list<string>
+     */
+    public function manifestDirs(): array
+    {
+        $dirs = [];
+        $siteDir = OEGlobalsBag::getInstance()->getString('OE_SITE_DIR');
+        if ($siteDir !== '') {
+            $dirs[] = $siteDir . '/documents/sentinel/manifests';
+        }
+        $dirs[] = $this->moduleDir() . '/manifests';
+        return $dirs;
     }
 
     /**
@@ -141,6 +182,8 @@ final class Container
                 new LayoutScanner(),
                 new ClinicalRulesScanner(),
                 new TerminologyScanner(),
+                new SmartClientScanner(),
+                new DsiAttributeScanner(),
             ],
             new StateRepository(),
             new Differ(),
@@ -186,8 +229,19 @@ final class Container
     {
         return match ($id) {
             ModeId::UkEu => new UkEuMode($this->settings(), OEGlobalsBag::getInstance(), $this->clock(), $this->projectDir(), $this->openemrVersion()),
-            ModeId::Base, ModeId::UsOnc => null,
+            ModeId::UsOnc => $this->usOncMode(),
+            ModeId::Base => null,
         };
+    }
+
+    public function usOncMode(): UsOncMode
+    {
+        return new UsOncMode($this->settings(), OEGlobalsBag::getInstance(), $this->clock(), $this->openemrVersion(), $this->manifestDirs(), new CriteriaMap(), $this->testResults());
+    }
+
+    public function oncReport(): OncReport
+    {
+        return new OncReport($this->findings(), $this->testResults(), $this->usOncMode());
     }
 
     public function reports(): ReportRepository

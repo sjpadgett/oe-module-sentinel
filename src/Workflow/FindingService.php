@@ -28,6 +28,7 @@ final readonly class FindingService
         private FindingRepository $findings,
         private TransitionGuard $guard,
         private SettingsRepository $settings,
+        private ModePolicies $policies = new ModePolicies(),
     ) {
     }
 
@@ -52,6 +53,7 @@ final readonly class FindingService
         if ($latest !== null && !$rule->reopen) {
             return null;
         }
+        $modeData = $this->policies->for($pack->mode)->annotate($rule, $change, $now);
         $id = $this->findings->insert([
             'change_id' => $changeId,
             'reopens_finding_id' => $latest?->id,
@@ -69,6 +71,7 @@ final readonly class FindingService
             'due_at' => $this->dueAt($now, self::bandForSeverity($rule->suggestedSeverity)),
             'created_at' => $now->format('Y-m-d H:i:s'),
             'updated_at' => $now->format('Y-m-d H:i:s'),
+            'mode_data_json' => $modeData === [] ? null : json_encode($modeData, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
         ]);
         $this->findings->appendEvent($id, null, FindingState::Open, null, $now, [
             'event' => 'raised',
@@ -79,6 +82,7 @@ final readonly class FindingService
             'changed_fields' => $change->changedFields,
             'suggested_severity' => $rule->suggestedSeverity->value,
             'reopens_finding_id' => $latest?->id,
+            'mode_data' => $modeData,
         ]);
         return $id;
     }
@@ -97,6 +101,10 @@ final readonly class FindingService
             count($this->findings->controls($finding->id)),
             $change['actor_user_id'] ?? null,
         );
+        $policy = $this->policies->for($finding->mode);
+        if (in_array($request->target, $finding->state->next(), true)) {
+            $errors = [...$errors, ...$policy->check($finding, $request, $change['actor_user_id'] ?? null)];
+        }
         if ($errors !== []) {
             return $errors;
         }
@@ -151,6 +159,12 @@ final readonly class FindingService
                 break;
             case FindingState::Open:
                 return ['A finding cannot be moved back to open.'];
+        }
+
+        $modeData = $policy->apply($finding, $request);
+        if ($modeData !== $finding->modeData) {
+            $values['mode_data_json'] = json_encode($modeData, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+            $logged['mode_data'] = $modeData;
         }
 
         $this->findings->update($finding->id, $values);

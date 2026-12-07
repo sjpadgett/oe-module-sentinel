@@ -1,0 +1,122 @@
+{#
+ # Safety change report: printable appendix for a DCB0129 or DCB0160 clinical safety case report.
+ #
+ # @package   OpenEMR
+ # @link      https://www.open-emr.org
+ # @author    Jerry Padgett <sjpadgett@gmail.com>
+ # @copyright Copyright (c) 2026 Jerry Padgett <sjpadgett@gmail.com>
+ # @license   https://github.com/openemr/openemr/blob/master/LICENSE GNU General Public License 3
+ #}
+<!DOCTYPE html>
+<html lang="en-US">
+<head>
+<meta charset="utf-8">
+<title>{{ "Certified-criteria change report"|xlt }} {{ from|slice(0, 10)|text }} – {{ to|slice(0, 10)|text }}</title>
+<style>
+    @page { size: Letter; margin: 14mm; }
+    body { font-family: "Segoe UI", Arial, sans-serif; font-size: 9.5pt; color: #1d2433; background: #fff; }
+    h1 { font-size: 17pt; color: #1f5f8b; margin: 0 0 2mm; }
+    h2 { font-size: 12pt; color: #1f5f8b; border-bottom: 1.5px solid #1f5f8b; margin: 6mm 0 2mm; }
+    h3 { font-size: 10pt; margin: 3mm 0 1mm; }
+    table { width: 100%; border-collapse: collapse; margin: 2mm 0 4mm; }
+    th, td { border-bottom: 1px solid #d9dee7; padding: 1.4mm 2mm; text-align: left; vertical-align: top; }
+    th { background: #f3f6fa; }
+    .meta, .muted { color: #5b6475; }
+    .ok { color: #1e7b45; font-weight: 600; } .gap { color: #b3261e; font-weight: 600; }
+    .noprint { margin-bottom: 4mm; }
+    @media print { .noprint { display: none; } }
+</style>
+</head>
+<body>
+<div class="noprint"><button onclick="window.print()">{{ "Print or save as PDF"|xlt }}</button></div>
+<h1>{{ "Certified-criteria change report"|xlt }}</h1>
+<div class="meta">
+    {{ "Period"|xlt }}: {{ from|slice(0, 10)|text }} – {{ to|slice(0, 10)|text }} &middot;
+    OpenEMR {{ version|text }} &middot; {{ "Certified product"|xlt }}: OpenEMR {{ certified_version|text }}, CHPL {{ "listing"|xlt }} {{ chpl|text }} &middot;
+    {{ "Generated"|xlt }} {{ generated_at|text }}
+</div>
+<p>{{ "Every change Sentinel found in the period that can affect a 45 CFR 170.315 certified criterion, with its certification impact, re-tests and sign-off. A report covering a calendar year is the change evidence for that year's Real World Testing results. CHPL is authoritative for the certified criteria."|xlt }}</p>
+
+<h2>1. {{ "Certified build"|xlt }}</h2>
+{% if not has_manifest %}
+    <p class="muted">{{ "No release manifest for this version, so the build could not be compared with the certified release."|xlt }}</p>
+{% elseif drift is null %}
+    <p class="muted">{{ "No scan has recorded file fingerprints yet."|xlt }}</p>
+{% elseif drift.modified|length + drift.missing|length + drift.added|length == 0 %}
+    <p class="ok">{{ "Installed core files match the release manifest."|xlt }}</p>
+{% else %}
+    <p class="gap">{{ "Modified build"|xlt }}: {{ drift.modified|length|text }} {{ "changed"|xlt }}, {{ drift.missing|length|text }} {{ "missing"|xlt }}, {{ drift.added|length|text }} {{ "added"|xlt }}.</p>
+    <table><tr><th>{{ "Changed or missing file"|xlt }}</th></tr>
+        {% for p in (drift.modified|merge(drift.missing))|slice(0, 50) %}<tr><td>{{ p|text }}</td></tr>{% endfor %}
+    </table>
+{% endif %}
+
+<h2>2. {{ "Criteria change log"|xlt }}</h2>
+{% for criterion, group in by_criterion %}
+    <h3>{{ criterion|text }}</h3>
+    <table>
+        <tr><th style="width:9%">{{ "Finding"|xlt }}</th><th>{{ "Change"|xlt }}</th><th style="width:12%">{{ "State"|xlt }}</th><th style="width:20%">{{ "Certification impact"|xlt }}</th><th style="width:16%">{{ "Re-test"|xlt }}</th></tr>
+        {% for row in group %}
+            <tr>
+                <td>SEN-{{ row.f.id|text }}</td>
+                <td>{{ row.f.title|text }}<div class="muted">{{ row.f.createdAt|text }}</div></td>
+                <td>{{ row.f.state.label|xlt }}</td>
+                <td>{{ row.onc.impact ? row.onc.impact.label|xlt : 'Not assessed'|xlt }}</td>
+                <td>{% if row.onc.impact and row.onc.impact.needsRetest %}<span class="{{ row.retest_done ? 'ok' : 'gap' }}">{{ row.retest_done ? 'Passed'|xlt : 'Outstanding'|xlt }}</span>{% elseif row.onc.impact is null %}<span class="muted">{{ "Awaiting assessment"|xlt }}</span>{% else %}<span class="muted">{{ "Not needed"|xlt }}</span>{% endif %}</td>
+            </tr>
+        {% endfor %}
+    </table>
+{% else %}
+    <p class="muted">{{ "No changes to certified criteria in this period."|xlt }}</p>
+{% endfor %}
+
+<h2>3. {{ "Re-test tracker"|xlt }}</h2>
+<table>
+    <tr><th style="width:9%">{{ "Finding"|xlt }}</th><th>{{ "Criterion"|xlt }}</th><th>{{ "Tool"|xlt }}</th><th>{{ "Outcome"|xlt }}</th><th>{{ "Run"|xlt }}</th><th>{{ "Evidence"|xlt }}</th></tr>
+    {% for row in retests %}
+        {% for t in row.tests %}
+            <tr><td>SEN-{{ row.f.id|text }}</td><td>{{ t.criterion|text }}</td><td>{{ t.tool.label|xlt }} {{ t.toolVersion|text }}</td><td class="{{ t.outcome.value == 'pass' ? 'ok' : 'gap' }}">{{ t.outcome.label|xlt }}</td><td>{{ t.runAt|text }}</td><td>{{ t.evidence|text }}</td></tr>
+        {% else %}
+            <tr><td>SEN-{{ row.f.id|text }}</td><td colspan="5" class="gap">{{ "No re-test recorded"|xlt }}</td></tr>
+        {% endfor %}
+    {% else %}
+        <tr><td colspan="6" class="muted">{{ "No findings needed a re-test."|xlt }}</td></tr>
+    {% endfor %}
+</table>
+
+<h2>4. {{ "Safety-enhanced design (g)(3) impact"|xlt }}</h2>
+<table>
+    <tr><th style="width:9%">{{ "Finding"|xlt }}</th><th>{{ "Change"|xlt }}</th><th>{{ "Criteria"|xlt }}</th><th>{{ "SED evidence"|xlt }}</th></tr>
+    {% for row in sed %}
+        <tr><td>SEN-{{ row.f.id|text }}</td><td>{{ row.f.title|text }}</td><td>{{ row.onc.criteria|join(', ')|text }}</td>
+            <td>{% if row.onc.sedImpact is null %}<span class="gap">{{ "Not reviewed"|xlt }}</span>{% elseif row.onc.sedImpact %}{{ "Update needed"|xlt }}: {{ row.onc.sedNote|text }}{% else %}{{ "Still accurate"|xlt }}{% endif %}</td></tr>
+    {% else %}
+        <tr><td colspan="4" class="muted">{{ "No changes to SED-covered workflows."|xlt }}</td></tr>
+    {% endfor %}
+</table>
+
+<h2>5. {{ "Decision support (b)(11) source attributes"|xlt }}</h2>
+{% if dsi.rules is empty and dsi.apps is empty %}
+    <p class="ok">{{ "Every active rule and enabled predictive DSI app has source attributes."|xlt }}</p>
+{% else %}
+    {% if dsi.rules %}<p class="gap">{{ "Active rules missing source attributes"|xlt }}: {{ dsi.rules|join(', ')|text }}</p>{% endif %}
+    {% if dsi.apps %}<p class="gap">{{ "Predictive DSI apps with no source attributes"|xlt }}: {{ dsi.apps|join(', ')|text }}</p>{% endif %}
+{% endif %}
+
+<h2>6. {{ "Quality management (g)(4)"|xlt }}</h2>
+<p>{{ "Sentinel's records are themselves quality management evidence: every rule pack approval, every step of every finding (hash-chained so edits are detectable) and every re-test."|xlt }}</p>
+<table>
+    <tr><th>{{ "Rule pack approvals"|xlt }}</th><td>{{ qms.approvals|text }}</td></tr>
+    <tr><th>{{ "Finding history events"|xlt }}</th><td>{{ qms.events|text }}</td></tr>
+    <tr><th>{{ "Re-test records"|xlt }}</th><td>{{ qms.tests|text }}</td></tr>
+</table>
+
+<h2>7. {{ "Sign-off"|xlt }}</h2>
+<table>
+    <tr><th style="width:9%">{{ "Finding"|xlt }}</th><th>{{ "Signed off by"|xlt }}</th><th>{{ "Credential or role"|xlt }}</th><th>{{ "Date"|xlt }}</th></tr>
+    {% for row in rows %}{% if row.f.signedOffAt %}
+        <tr><td>SEN-{{ row.f.id|text }}</td><td>{{ (users[row.f.signedOffBy] ?? row.f.signedOffBy)|text }}</td><td>{{ row.f.signoffRegistration|text }}</td><td>{{ row.f.signedOffAt|text }}</td></tr>
+    {% endif %}{% endfor %}
+</table>
+</body>
+</html>

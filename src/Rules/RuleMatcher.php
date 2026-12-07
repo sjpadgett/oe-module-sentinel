@@ -60,8 +60,8 @@ final class RuleMatcher
             return true;
         }
         $target = match ($change->source) {
-            SourceType::ListOption, SourceType::Layout => self::prefix($change->key),
-            SourceType::GlobalSetting, SourceType::ClinicalRule, SourceType::Terminology, SourceType::File => $change->key,
+            SourceType::ListOption, SourceType::Layout, SourceType::DsiAttribute => self::prefix($change->key),
+            SourceType::GlobalSetting, SourceType::ClinicalRule, SourceType::Terminology, SourceType::SmartClient, SourceType::File => $change->key,
         };
         foreach ($rule->targets as $wanted) {
             if ($change->source === SourceType::File) {

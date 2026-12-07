@@ -22,6 +22,13 @@
         <option value="">{{ "All"|xlt }}</option>
         {% for a in areas %}<option value="{{ a|attr }}"{{ area == a ? ' selected' : '' }}>{{ a|text }}</option>{% endfor %}
     </select>
+    {% if modes|length > 2 %}
+    <label class="ml-3 mr-2">{{ "Mode"|xlt }}</label>
+    <select name="mode" class="form-control form-control-sm" onchange="this.form.submit()">
+        <option value="">{{ "All"|xlt }}</option>
+        {% for m in modes %}{% if m.value != 'base' %}<option value="{{ m.value|attr }}"{{ mode == m.value ? ' selected' : '' }}>{{ m.label|xlt }}</option>{% endif %}{% endfor %}
+    </select>
+    {% endif %}
 </form>
 <table class="table table-sm table-hover">
     <thead><tr>
@@ -33,7 +40,8 @@
         {% set r = f.effectiveRisk %}
         <tr>
             <td>SEN-{{ f.id|text }}</td>
-            <td><a href="{{ self|attr }}?action=finding&id={{ f.id|attr_url }}">{{ f.title|text }}</a></td>
+            <td><a href="{{ self|attr }}?action=finding&id={{ f.id|attr_url }}">{{ f.title|text }}</a>
+                {% if f.mode.value == 'us_onc' %}<span class="badge badge-info ml-1">{{ "US ONC"|xlt }}</span>{% for c in criteria[f.id] ?? [] %} <span class="badge badge-secondary">{{ c|text }}</span>{% endfor %}{% endif %}</td>
             <td>{{ f.hazardArea|text }}</td>
             <td>{{ f.state.label|xlt }}</td>
             <td>{{ f.suggestedSeverity.label|xlt }}</td>

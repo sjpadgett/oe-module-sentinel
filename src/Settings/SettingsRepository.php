@@ -91,4 +91,21 @@ final class SettingsRepository
         }
         return self::DEFAULT_DUE_DAYS[$band];
     }
+
+    /**
+     * US ONC: whether a certification lead other than the signer must approve re-test results.
+     */
+    public function oncDualSignOff(): bool
+    {
+        return $this->get('onc_dual_signoff') !== '0';
+    }
+
+    /**
+     * US ONC: how old an imported terminology release may be before the currency check flags it.
+     */
+    public function terminologyMaxAgeMonths(): int
+    {
+        $value = $this->get('onc_terminology_max_age_months');
+        return $value !== null && ctype_digit($value) && (int) $value > 0 ? (int) $value : 12;
+    }
 }

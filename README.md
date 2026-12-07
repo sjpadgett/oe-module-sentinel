@@ -1,17 +1,27 @@
 # Clinical Safety Sentinel
 
 An OpenEMR module that watches clinically relevant configuration, code
-and terminology. Changes go into a review queue for your Clinical Safety
-Officer (CSO). It gives you a hazard log, a review workflow and signed reports
-as evidence for **DCB0129** and **DCB0160** in the UK. There is also a
-readiness view for UK and EU requirements.
+and terminology. Changes go into a review queue with a hazard log, a review
+workflow, readiness checks and signed reports. Two assurance modes decide what a
+change means:
 
-Sentinel provides evidence for the CSO. It does not decide whether a change is
-safe. It does not by itself make an organisation compliant with DCB0129 or
-DCB0160.
+- **UK & EU**: evidence for **DCB0129** and **DCB0160**, reviewed by your
+  Clinical Safety Officer (CSO), plus DTAC and EU EHDS readiness.
+- **US ONC**: change control for the **45 CFR 170.315** certified criteria
+  (OpenEMR 8.1.0, CHPL listing 11757). It adds the affected criteria,
+  certification impact, re-tests, (g)(3) safety-enhanced design review,
+  (b)(11) decision support attributes, certified-build drift, Real World Testing
+  and the SAFER Guides.
 
-Status: **0.1.0, phases 1–2** (the base engine plus the UK & EU mode). The US ONC
-mode is designed but not built yet.
+Turn on either mode or both in Settings.
+
+Sentinel provides evidence for the people accountable. It does not decide
+whether a change is safe or still conformant. It does not by itself make an
+organisation compliant with DCB0129, DCB0160 or the ONC Health IT Certification
+Program. CHPL is authoritative for the certified criteria.
+
+Status: **0.2.0, phases 1–3** (the base engine, the UK & EU mode and the US ONC
+mode).
 
 ## What it watches
 
@@ -26,6 +36,8 @@ It compares the result with the previous scan.
 | Layouts | `layout:<form>` | `DEM` |
 | Clinical decision rules | `clinical_rules` | flags, targets, actions |
 | Terminology | `terminology` | revisions in `standardized_tables_track` |
+| SMART apps | `smart_client` | enabled flag, scopes, grant types, DSI type (never secrets or keys) |
+| DSI source attributes | `dsi_attribute` | `dsi_source_attributes` of external and predictive DSI apps |
 
 When a scope is scanned for the first time, Sentinel only records its state.
 Installing the module, or approving a pack that watches a new list, therefore
@@ -36,13 +48,19 @@ rule in an **approved** rule pack.
 
 ## Rule packs
 
-Rule packs are YAML files. Two ship in `rulepacks/uk_eu/`:
+Rule packs are YAML files. A pack only raises findings while its mode is enabled.
 
-- `uk-medicines-allergies.yaml` covers routes, units, frequencies,
-  prescribing code, the allergy check switch, the reaction, severity, outcome
-  and allergen lists, and allergy code.
-- `uk-clinical-safety-core.yaml` covers result units and flags, vitals,
-  decision support, immunisations, C-CDA and FHIR, demographics, and terminology.
+- `rulepacks/uk_eu/uk-medicines-allergies.yaml` covers routes, units,
+  frequencies, prescribing code, the allergy check switch, the reaction,
+  severity, outcome and allergen lists, and allergy code.
+- `rulepacks/uk_eu/uk-clinical-safety-core.yaml` covers result units and flags,
+  vitals, decision support, immunisations, C-CDA and FHIR, demographics, and
+  terminology.
+- `rulepacks/us_onc/onc-certified-criteria.yaml` (22 rules) covers C-CDA,
+  FHIR/SMART, CQM, decision support, order entry, demographics, implantable
+  devices, Direct, security code, the schema (EHI export), the portal, audit and
+  API settings, clinical rules, DSI source attributes, SMART app registrations,
+  route and USCDI demographic lists, the DEM layout, and terminology.
 
 These packs are **drafts for clinical review**.
 
@@ -62,7 +80,17 @@ rules:
     fields: [title, codes, notes, mapping, activity] # optional: only these fields count
     when: [added, removed, modified]                 # optional
     suggest: { severity: considerable, hazard: "A route is coded differently from what the prescriber chose." }
+    modes:
+      uk_eu: { safety_case_section: Medicines management }
+      us_onc: { criteria: ["(a)(1)", "(b)(1)"], test_tool: schematron, sed_review: true, obligation: "Re-validate the C-CDA." }
 ```
+
+In a US ONC pack, `test_tool` is one of `inferno`, `cypress`, `schematron`,
+`direct`, `ehi_export` or `manual`. A file rule without `criteria` takes them
+from the criteria map (`src/Modes/UsOnc/CriteriaMap.php`, seeded from
+`docs/architecture/compliance.md`). A rule whose criteria include a (g)(3)
+SED-covered criterion ((a)(1), (a)(2), (a)(5), (a)(14) or (b)(11)) always asks for
+SED review.
 
 ## Review workflow
 
@@ -84,10 +112,32 @@ leads straight to Signed off.
 - Due dates are set by rating: 4–5 within 1 day, 3 within 7, and 1–2 within 30.
   You can change these in Settings.
 
+### US ONC findings
+
+A US ONC finding shows its criteria, the obligation and the test that shows each
+criterion still works. On top of the steps above:
+
+- **Assessed** and **Not a hazard** also need the **certification impact**: none,
+  re-test, or re-test and notify the ONC-ACB. When the finding asks for SED
+  review, they also need an answer to "does the SED evidence still describe this
+  workflow?", with a note if it doesn't.
+- **Re-tests** are recorded per criterion with the tool, version, outcome, date
+  and where the evidence is kept. The person who made the change cannot record a
+  pass. A later failure cancels an earlier pass.
+- **Certification lead approval**: when dual sign-off is on (the default), a user
+  with `sentinel|signoff` approves the re-test results with their password. They
+  must not be the person who made the change, and every criterion must have
+  passed.
+- **Signed off** needs, when a re-test is required, a passing re-test for every
+  criterion and the lead's approval by someone other than the signer. When the
+  ONC-ACB must be told, it also needs the notification's reference. The signer
+  enters a credential or role instead of a registration number.
+- Each finding is tagged with its Real World Testing year.
+
 ## When scans run
 
-- Hourly, as the background service `Sentinel_Scan`. The UK & EU readiness
-  checks also run once a day.
+- Hourly, as the background service `Sentinel_Scan`. The readiness checks of
+  each enabled mode also run once a day.
 - Before and after a database upgrade (`sql_upgrade.php`). These changes are
   attributed to "upgrade".
 - After a terminology import. These changes are attributed to "import".
@@ -105,12 +155,41 @@ interoperability, accessibility and the EU EHDS. Each one is automatic, needs an
 attestation, or depends on #15760 (value-set bindings). Attestations record what
 was confirmed, a reference to the evidence, and the date they expire.
 
+## Readiness (US ONC)
+
+| ID | Check | How |
+|---|---|---|
+| ONC-01 | Installed core files match the certified release | Auto: file fingerprints against a release manifest |
+| ONC-02 | No open findings rated 4–5, none overdue, re-tests complete | Auto |
+| ONC-03 | RxNorm, SNOMED CT and ICD-10 releases are current (default 12 months) | Auto |
+| ONC-04 | Active rules and enabled predictive DSI apps have (b)(11) source attributes | Auto |
+| ONC-05 | Changes to SED-covered workflows are reviewed | Auto |
+| ONC-06 | Audit logging, break-glass and API logging are on | Auto |
+| ONC-07 | Every enabled SMART app has been reviewed (with write-scope counts) | Attest |
+| ONC-08 | This year's Real World Testing plan is submitted | Attest |
+| ONC-09 | Rule pack approvals and review history exist as (g)(4) QMS evidence | Auto |
+| SAFER-* | Annual self-assessment, one per 2025 SAFER Guide (eight guides) | Attest |
+
+**Release manifests.** ONC-01 compares the fingerprints from the last scan with
+`openemr-<version>.json`. It looks first in
+`sites/<site>/documents/sentinel/manifests/`, then in the module's `manifests/`.
+To make one, run `bin/console sentinel:manifest` on an unmodified copy of the
+release. Without a manifest the check reports "Not checked". Running a version
+other than the certified 8.1.0 is noted in the result.
+
 ## Reports
 
 - **Hazard log**: every finding as CSV, for your organisation's hazard log.
-- **Safety change report**: a printable appendix for a period, to use with a
-  DCB0129 or DCB0160 safety case report. A user with signoff permission can
-  sign it, which records a fingerprint of the report and the OpenEMR version.
+- **Safety change report** (UK & EU): a printable appendix for a period, to use
+  with a DCB0129 or DCB0160 safety case report.
+- **Certified-criteria change report** (US ONC): changes grouped by criterion
+  with their certification impact, plus the re-test tracker, the SED impact
+  list, (b)(11) attribute gaps, certified-build drift and QMS record counts.
+  Choose 1 January to 31 December for the Real World Testing year. The criteria
+  log is also available as CSV.
+
+A user with signoff permission can sign either report. Signing records a
+fingerprint of the report and the OpenEMR version.
 
 ## Permissions
 
@@ -124,8 +203,12 @@ Administration → ACL.
 2. In **Modules → Manage Modules**, register, install and enable it. The
    background service is registered during install and switched on when the
    module is enabled.
-3. Open it from **Admin → Clinical Safety Sentinel**. Set the CSO in Settings,
-   approve the packs, then run a first scan.
+3. Open it from **Admin → Clinical Safety Sentinel**. In Settings, choose the
+   modes and set the CSO. Approve the packs, then run a first scan.
+
+To upgrade from 0.1.0, replace the files and use **Upgrade** in Manage Modules.
+That runs `0_1_0-to-0_2_0_upgrade.sql`, which adds the per-mode finding data and
+the re-test table.
 
 ## Development
 

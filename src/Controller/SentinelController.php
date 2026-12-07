@@ -28,7 +28,13 @@ use OpenEMR\Modules\Sentinel\Domain\ScanTrigger;
 use OpenEMR\Modules\Sentinel\Domain\Severity;
 use OpenEMR\Modules\Sentinel\Modes\Readiness\CheckMethod;
 use OpenEMR\Modules\Sentinel\Modes\Readiness\CheckStatus;
+use OpenEMR\Modules\Sentinel\Modes\UsOnc\CertificationImpact;
+use OpenEMR\Modules\Sentinel\Modes\UsOnc\OncFindingData;
+use OpenEMR\Modules\Sentinel\Modes\UsOnc\OncReport;
+use OpenEMR\Modules\Sentinel\Modes\UsOnc\TestOutcome;
+use OpenEMR\Modules\Sentinel\Modes\UsOnc\TestTool;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\RowValue;
+use OpenEMR\Modules\Sentinel\Workflow\Finding;
 use OpenEMR\Modules\Sentinel\Workflow\HashChain;
 use OpenEMR\Modules\Sentinel\Workflow\RiskMatrix;
 use OpenEMR\Modules\Sentinel\Workflow\TransitionRequest;
@@ -60,6 +66,8 @@ final readonly class SentinelController
             return match ($action) {
                 'transition' => $this->transition($request),
                 'add_control' => $this->addControl($request),
+                'record_test' => $this->recordTest($request),
+                'approve_certification' => $this->approveCertification($request),
                 'scan_now' => $this->scanNow(),
                 'run_readiness' => $this->runReadiness(),
                 'attest' => $this->attest($request),
@@ -78,6 +86,8 @@ final readonly class SentinelController
             'reports' => $this->reportsPage(),
             'hazard_log' => $this->hazardLogCsv(),
             'safety_report' => $this->safetyReport($request),
+            'onc_report' => $this->oncReport($request),
+            'onc_csv' => $this->oncCsv($request),
             'settings' => $this->settings(),
             default => $this->overview(),
         };
@@ -134,13 +144,20 @@ final readonly class SentinelController
             default => FindingState::tryFrom($stateParam) === null ? [] : [FindingState::from($stateParam)],
         };
         $area = $request->query->getString('area');
-        $findings = $this->c->findings()->list($states, $area === '' ? null : $area);
+        $mode = ModeId::tryFrom($request->query->getString('mode'));
+        $findings = $this->c->findings()->list($states, $area === '' ? null : $area, 500, $mode);
         $areas = QueryUtils::fetchTableColumn('SELECT DISTINCT `hazard_area` FROM `mod_sentinel_finding` ORDER BY `hazard_area`', 'hazard_area');
         return $this->render('sentinel/findings.html.twig', [
             'findings' => $findings,
             'state' => $stateParam,
             'area' => $area,
             'areas' => array_values(array_filter($areas, is_string(...))),
+            'mode' => $mode === null ? '' : $mode->value,
+            'modes' => $this->c->settings()->enabledModes(),
+            'criteria' => array_combine(
+                array_map(static fn ($f): int => $f->id, $findings),
+                array_map(static fn ($f): array => OncFindingData::fromArray($f->modeData)->criteria, $findings),
+            ),
             'states' => FindingState::cases(),
             'now' => $this->now(),
         ], 'findings');
@@ -176,7 +193,80 @@ final readonly class SentinelController
             'can_signoff' => $this->can('signoff'),
             'cso_registration' => $this->c->settings()->csoUserId() === $this->userId() ? $this->c->settings()->csoRegistration() : '',
             'old' => $request->request->all(),
+            ...$this->oncContext($finding),
         ], 'findings');
+    }
+
+    /**
+     * Extra context for a US ONC finding: its criteria, re-tests and the choices for the forms.
+     *
+     * @return array<string, mixed>
+     */
+    private function oncContext(Finding $finding): array
+    {
+        if ($finding->mode !== ModeId::UsOnc) {
+            return ['onc' => null];
+        }
+        $onc = OncFindingData::fromArray($finding->modeData);
+        $tests = $this->c->testResults()->forFinding($finding->id);
+        $ids = array_map(static fn ($t): int => $t->recordedBy, $tests);
+        if ($onc->certApprovedBy !== null) {
+            $ids[] = $onc->certApprovedBy;
+        }
+        return [
+            'onc' => $onc,
+            'tests' => $tests,
+            'test_users' => $this->userNames(array_values(array_unique($ids))),
+            'impacts' => CertificationImpact::cases(),
+            'tools' => TestTool::cases(),
+            'outcomes' => TestOutcome::cases(),
+            'dual_signoff' => $this->c->settings()->oncDualSignOff(),
+            'today' => $this->c->clock()->now()->format('Y-m-d'),
+        ];
+    }
+
+    private function recordTest(Request $request): Response
+    {
+        $id = $request->request->getInt('id');
+        $finding = $this->c->findings()->get($id);
+        $tool = TestTool::tryFrom($request->request->getString('tool'));
+        $outcome = TestOutcome::tryFrom($request->request->getString('outcome'));
+        if ($finding === null) {
+            return new Response('', Response::HTTP_NOT_FOUND);
+        }
+        if (!$this->can('review')) {
+            return $this->finding($request, ['You do not have permission to review findings.']);
+        }
+        if ($tool === null || $outcome === null) {
+            return $this->finding($request, ['Choose the test tool and the outcome.']);
+        }
+        $errors = $this->c->oncWorkflow()->recordTestResult(
+            $finding,
+            trim($request->request->getString('criterion')),
+            $tool,
+            trim($request->request->getString('tool_version')),
+            $outcome,
+            trim($request->request->getString('evidence')),
+            trim($request->request->getString('run_at')),
+            $this->userId(),
+            $this->c->clock()->now(),
+        );
+        return $errors === [] ? $this->redirect('finding', ['id' => $id]) : $this->finding($request, $errors);
+    }
+
+    private function approveCertification(Request $request): Response
+    {
+        $id = $request->request->getInt('id');
+        $finding = $this->c->findings()->get($id);
+        if ($finding === null) {
+            return new Response('', Response::HTTP_NOT_FOUND);
+        }
+        $password = $request->request->getString('password');
+        if (!$this->can('signoff') || !(new AuthUtils())->confirmPassword($this->username(), $password)) {
+            return $this->finding($request, ['Certification approval needs your password and Sentinel sign-off permission.']);
+        }
+        $errors = $this->c->oncWorkflow()->approveCertification($finding, $this->userId(), trim($request->request->getString('comment')), $this->c->clock()->now());
+        return $errors === [] ? $this->redirect('finding', ['id' => $id]) : $this->finding($request, $errors);
     }
 
     private function transition(Request $request): Response
@@ -201,6 +291,10 @@ final readonly class SentinelController
         foreach (TransitionRequest::TEXT_FIELDS as $field) {
             $text[$field] = trim($request->request->getString($field));
         }
+        $modeFields = [];
+        foreach ($this->c->policies()->for($finding->mode)->fieldNames() as $field) {
+            $modeFields[$field] = trim($request->request->getString($field));
+        }
         $errors = $this->c->findingService()->transition($finding, new TransitionRequest(
             $target,
             $this->userId(),
@@ -210,6 +304,7 @@ final readonly class SentinelController
             Likelihood::tryFrom($request->request->getString('likelihood')),
             Severity::tryFrom($request->request->getString('residual_severity')),
             Likelihood::tryFrom($request->request->getString('residual_likelihood')),
+            $modeFields,
         ), $this->c->clock()->now());
         if ($errors !== []) {
             return $this->finding($request, $errors);
@@ -382,6 +477,9 @@ final readonly class SentinelController
             'signed' => $this->c->reports()->signed(),
             'default_from' => $now->modify('-30 days')->format('Y-m-d'),
             'default_to' => $now->format('Y-m-d'),
+            'year_from' => $now->format('Y') . '-01-01',
+            'onc_enabled' => in_array(ModeId::UsOnc, $this->c->settings()->enabledModes(), true),
+            'uk_enabled' => in_array(ModeId::UkEu, $this->c->settings()->enabledModes(), true),
             'messages' => $messages,
         ], 'reports');
     }
@@ -442,19 +540,62 @@ final readonly class SentinelController
         ]);
     }
 
+    private function oncReport(Request $request): Response
+    {
+        $period = $this->period($request);
+        if ($period === null) {
+            return $this->reportsPage(['Choose a valid period.']);
+        }
+        return new Response($this->renderOncReport($period[0], $period[1]));
+    }
+
+    private function renderOncReport(string $from, string $to): string
+    {
+        $data = $this->c->oncReport()->build($from, $to);
+        $signers = [];
+        foreach ($data['rows'] as $row) {
+            if ($row['f']->signedOffBy !== null) {
+                $signers[] = $row['f']->signedOffBy;
+            }
+        }
+        return $this->c->twig()->render('sentinel/onc_report.html.twig', [
+            ...$data,
+            'from' => $from,
+            'to' => $to,
+            'version' => $this->c->openemrVersion(),
+            'users' => $this->userNames(array_values(array_unique($signers))),
+            'generated_at' => $this->now(),
+        ]);
+    }
+
+    private function oncCsv(Request $request): Response
+    {
+        $period = $this->period($request);
+        if ($period === null) {
+            return $this->reportsPage(['Choose a valid period.']);
+        }
+        return new Response(OncReport::csv($this->c->oncReport()->rows($period[0], $period[1])), Response::HTTP_OK, [
+            'Content-Type' => 'text/csv; charset=utf-8',
+            'Content-Disposition' => 'attachment; filename="sentinel-onc-criteria-log-' . $this->c->clock()->now()->format('Ymd') . '.csv"',
+        ]);
+    }
+
     private function signReport(Request $request): Response
     {
         $period = $this->period($request, true);
         $registration = trim($request->request->getString('registration'));
         $password = $request->request->getString('password');
-        if ($period === null) {
+        $kind = $request->request->getString('kind', 'safety_change');
+        if ($period === null || !in_array($kind, ['safety_change', 'onc_change'], true)) {
             return $this->reportsPage(['Choose a valid period.']);
         }
         if (!$this->can('signoff') || $registration === '' || !(new AuthUtils())->confirmPassword($this->username(), $password)) {
             return $this->reportsPage(['Signing a report needs sign-off permission, your registration number and your password.']);
         }
-        $html = $this->renderSafetyReport($period[0], $period[1]);
-        $this->c->reports()->sign('safety_change', $period[0], $period[1], $this->c->openemrVersion(), hash('sha256', $html), $this->userId(), $registration, $this->c->clock()->now());
+        $html = $kind === 'onc_change'
+            ? $this->renderOncReport($period[0], $period[1])
+            : $this->renderSafetyReport($period[0], $period[1]);
+        $this->c->reports()->sign($kind, $period[0], $period[1], $this->c->openemrVersion(), hash('sha256', $html), $this->userId(), $registration, $this->c->clock()->now());
         return $this->redirect('reports');
     }
 
@@ -475,6 +616,9 @@ final readonly class SentinelController
             'enabled' => array_map(static fn (ModeId $m): string => $m->value, $s->enabledModes()),
             'modes' => [ModeId::UkEu, ModeId::UsOnc],
             'due' => ['high' => $s->dueDays('high'), 'medium' => $s->dueDays('medium'), 'low' => $s->dueDays('low')],
+            'onc_dual_signoff' => $s->oncDualSignOff(),
+            'terminology_months' => $s->terminologyMaxAgeMonths(),
+            'manifest_dir' => $this->c->manifestDirs()[0],
             'messages' => $messages,
             'can_admin' => $this->can('admin'),
         ], 'settings');
@@ -502,6 +646,11 @@ final readonly class SentinelController
             if ($days > 0) {
                 $s->set('due_days_' . $band, (string) $days);
             }
+        }
+        $s->set('onc_dual_signoff', $request->request->getBoolean('onc_dual_signoff') ? '1' : '0');
+        $months = $request->request->getInt('terminology_months');
+        if ($months > 0) {
+            $s->set('onc_terminology_max_age_months', (string) $months);
         }
         return $this->redirect('settings');
     }

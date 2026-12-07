@@ -24,6 +24,7 @@ final readonly class TransitionRequest
 
     /**
      * @param array<string, string> $text trimmed free-text fields, keyed by TEXT_FIELDS
+     * @param array<string, string> $modeFields trimmed mode-specific fields, keyed by the mode policy's field names
      */
     public function __construct(
         public FindingState $target,
@@ -34,11 +35,17 @@ final readonly class TransitionRequest
         public ?Likelihood $likelihood = null,
         public ?Severity $residualSeverity = null,
         public ?Likelihood $residualLikelihood = null,
+        public array $modeFields = [],
     ) {
     }
 
     public function text(string $field): string
     {
         return $this->text[$field] ?? '';
+    }
+
+    public function modeField(string $field): string
+    {
+        return $this->modeFields[$field] ?? '';
     }
 }

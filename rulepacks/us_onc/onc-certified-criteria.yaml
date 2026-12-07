@@ -1,0 +1,274 @@
+# US ONC rule pack: changes that can affect 45 CFR 170.315 certified criteria.
+#
+# Criteria follow the OpenEMR 8.1.0 certified product (CHPL listing 11757) as
+# mapped in docs/architecture/compliance.md. CHPL is authoritative; check the
+# listing before relying on this pack. A user with Sentinel sign-off permission
+# must approve the pack before any rule raises findings, and again after any edit.
+#
+# File rules with no criteria take them from the module's criteria map.
+pack:
+  name: onc-certified-criteria
+  version: 1
+  mode: us_onc
+  title: Certified criteria change control (US ONC starter pack)
+
+rules:
+  - id: ONC-CCDA-CODE
+    version: 1
+    hazard_area: transitions_of_care
+    title: C-CDA generation or import code changed
+    watch:
+      source: file
+      targets: [src/Services/Cda/, src/Cda/, interface/modules/zend_modules/module/Carecoordination/, ccdaservice/]
+    suggest:
+      severity: considerable
+      hazard: "A care summary is created, sent or imported differently, so the receiving clinician may see missing or wrongly coded medicines, problems or allergies."
+    modes:
+      us_onc: { criteria: ["(b)(1)", "(g)(6)"], test_tool: schematron, obligation: "Re-run Schematron validation and compare with the reference C-CDA files; attach the results." }
+
+  - id: ONC-FHIR-CODE
+    version: 1
+    hazard_area: api
+    title: FHIR, SMART or OAuth2 code changed
+    watch:
+      source: file
+      targets: [src/FHIR/, src/Services/FHIR/, src/RestControllers/, apis/, oauth2/, interface/smart/, src/Common/Auth/OpenIDConnect/]
+    suggest:
+      severity: significant
+      hazard: "An app receives different, incomplete or more data than before, or a patient selects the wrong record through an app."
+    modes:
+      us_onc: { criteria: ["(g)(7)", "(g)(9)", "(g)(10)"], test_tool: inferno, obligation: "Re-run the ONC Inferno (g)(10) test kit; attach the result. Treat changes to the CapabilityStatement or scopes as high." }
+
+  - id: ONC-CQM-CODE
+    version: 1
+    hazard_area: quality_measures
+    title: Clinical quality measure code changed
+    watch:
+      source: file
+      targets: [src/Cqm/, library/classes/rulesets/]
+    suggest:
+      severity: minor
+      hazard: "Quality measures are calculated or reported differently, hiding gaps in care such as missed screening."
+    modes:
+      us_onc: { criteria: ["(c)(1)", "(c)(2)", "(c)(3)", "(g)(2)"], test_tool: cypress, obligation: "Re-run Cypress for the certified CQMs (CMS22, 69, 122, 124, 125, 127, 130, 138, 147, 165)." }
+
+  - id: ONC-DSI-CODE
+    version: 1
+    hazard_area: decision_support
+    title: Decision support code changed
+    watch:
+      source: file
+      targets: [library/clinical_rules.php, src/ClinicalDecisionRules/, src/Services/DecisionSupportInterventionService.php, interface/super/rules/]
+    suggest:
+      severity: considerable
+      hazard: "An alert or reminder fires differently, or its source attributes are no longer shown, so a clinician misses or over-trusts advice."
+    modes:
+      us_onc: { criteria: ["(b)(11)"], test_tool: manual, sed_review: true, obligation: "Check that alerts fire as expected and source attributes are shown and editable; review the SED evidence." }
+
+  - id: ONC-CPOE-CODE
+    version: 1
+    hazard_area: medicines
+    title: Medication or lab order entry code changed
+    watch:
+      source: file
+      targets: [interface/forms/procedure_order/, interface/drugs/, src/Services/PrescriptionService.php, src/Services/DrugService.php]
+    suggest:
+      severity: considerable
+      hazard: "An order is recorded or sent differently from what the clinician entered."
+    modes:
+      us_onc: { criteria: ["(a)(1)", "(a)(2)"], test_tool: manual, sed_review: true, obligation: "Run the CPOE test procedure for medications and labs; review the SED evidence." }
+
+  - id: ONC-DEM-CODE
+    version: 1
+    hazard_area: patient_identification
+    title: Demographics code changed
+    watch:
+      source: file
+      targets: [src/Services/PatientService.php, interface/patient_file/summary/demographics]
+    suggest:
+      severity: considerable
+      hazard: "Demographics are stored or shown differently, so a patient could be misidentified or sent with the wrong coded race, ethnicity or sex."
+    modes:
+      us_onc: { criteria: ["(a)(5)"], test_tool: manual, sed_review: true, obligation: "Run the demographics test procedure (USCDI elements and code sets); review the SED evidence." }
+
+  - id: ONC-DEVICE-CODE
+    version: 1
+    hazard_area: implantable_devices
+    title: Implantable device code changed
+    watch: { source: file, targets: [src/Services/DeviceService.php] }
+    suggest:
+      severity: considerable
+      hazard: "A device UDI is parsed or shown differently, so an MRI-unsafe implant could be missed."
+    modes:
+      us_onc: { criteria: ["(a)(14)"], test_tool: manual, sed_review: true, obligation: "Confirm UDI parsing through AccessGUDID still works; review the SED evidence." }
+
+  - id: ONC-DIRECT-CODE
+    version: 1
+    hazard_area: transitions_of_care
+    title: Direct messaging code changed
+    watch: { source: file, targets: [src/Common/DirectMessaging/] }
+    suggest:
+      severity: significant
+      hazard: "A referral or care summary sent by Direct is not delivered, or one received is not filed."
+    modes:
+      us_onc: { criteria: ["(h)(1)", "(b)(1)"], test_tool: direct, obligation: "Re-test Direct send and receive; review trust anchors." }
+
+  - id: ONC-SECURITY-CODE
+    version: 1
+    hazard_area: privacy_security
+    title: Authentication, access control, audit or encryption code changed
+    watch:
+      source: file
+      targets: [src/Common/Acl/, src/Common/Auth/, src/Common/Crypto/, src/Common/Logging/, src/Common/Session/, library/auth.inc.php]
+    suggest:
+      severity: significant
+      hazard: "Someone sees or changes records they should not, or access to records is no longer audited."
+    modes:
+      us_onc: { test_tool: manual, obligation: "Security review; confirm the audit log still records the required events." }
+
+  - id: ONC-SCHEMA
+    version: 1
+    hazard_area: ehi_export
+    title: Database schema changed
+    watch: { source: file, targets: [sql/database.sql] }
+    suggest:
+      severity: minor
+      hazard: "Data held in new or changed tables is left out of an electronic health information export."
+    modes:
+      us_onc: { criteria: ["(b)(10)"], test_tool: ehi_export, obligation: "Re-run an EHI export; check the schema documentation (Documentation/EHI_Export) still matches." }
+
+  - id: ONC-PORTAL-CODE
+    version: 1
+    hazard_area: patient_portal
+    title: Patient portal code changed
+    watch: { source: file, targets: [portal/] }
+    suggest:
+      severity: minor
+      hazard: "Information a patient enters or uploads does not reach their clinician."
+    modes:
+      us_onc: { criteria: ["(e)(3)"], test_tool: manual, obligation: "Run the patient health information capture test procedure." }
+
+  - id: ONC-AUDIT-OFF
+    version: 1
+    hazard_area: privacy_security
+    title: Audit logging turned off
+    watch: { source: global, targets: [enable_auditlog], to_value: "0" }
+    suggest:
+      severity: major
+      hazard: "Access to and changes in patient records are no longer recorded, so misuse cannot be detected."
+    modes:
+      us_onc: { criteria: ["(d)(2)", "(d)(3)"], test_tool: manual, obligation: "Turn audit logging back on, or record why it is off and notify the certification lead." }
+
+  - id: ONC-AUDIT-SETTINGS
+    version: 1
+    hazard_area: privacy_security
+    title: Audit, break-glass or API logging setting changed
+    watch: { source: global, targets: [gbl_force_log_breakglass, api_log_option, audit_events_query, enable_auditlog_encryption] }
+    suggest:
+      severity: significant
+      hazard: "Some access to patient records, such as emergency access or API calls, stops being recorded."
+    modes:
+      us_onc: { criteria: ["(d)(2)", "(d)(3)", "(d)(10)"], test_tool: manual, obligation: "Confirm the audit log still records the required events." }
+
+  - id: ONC-API-SETTINGS
+    version: 1
+    hazard_area: api
+    title: API or app approval setting changed
+    watch: { source: global, targets: [rest_fhir_api, rest_api, rest_portal_api, oauth_app_manual_approval, rest_system_scopes_api] }
+    suggest:
+      severity: significant
+      hazard: "Patients or apps lose access to data they are entitled to, or new apps gain access without review."
+    modes:
+      us_onc: { criteria: ["(g)(7)", "(g)(9)", "(g)(10)"], test_tool: inferno, obligation: "Confirm the standardized API is available as certified and app approval works as documented." }
+
+  - id: ONC-CDR-OFF
+    version: 1
+    hazard_area: decision_support
+    title: Clinical decision rules turned off
+    watch: { source: global, targets: [enable_cdr], to_value: "0" }
+    suggest:
+      severity: major
+      hazard: "No decision support alerts or reminders are shown, so recommended care is missed."
+    modes:
+      us_onc: { criteria: ["(b)(11)"], test_tool: manual, sed_review: true, obligation: "Turn decision rules back on, or record the clinical reason." }
+
+  - id: ONC-DSI-RULE
+    version: 1
+    hazard_area: decision_support
+    title: Decision support rule or its source attributes changed
+    watch: { source: clinical_rule }
+    suggest:
+      severity: considerable
+      hazard: "An alert fires for the wrong patients, or a clinician cannot see who developed it and the evidence behind it."
+    modes:
+      us_onc: { criteria: ["(b)(11)"], test_tool: manual, sed_review: true, obligation: "Check the rule's source attributes (developer, funding source, citation, release, web reference) are complete and the alert fires as intended." }
+
+  - id: ONC-DSI-SOURCE
+    version: 1
+    hazard_area: decision_support
+    title: Predictive or evidence-based DSI source attributes changed
+    watch: { source: dsi_attribute }
+    suggest:
+      severity: considerable
+      hazard: "Clinicians are told something different about how a predictive model was built, tested or should be used."
+    modes:
+      us_onc: { criteria: ["(b)(11)"], test_tool: manual, obligation: "Review the source attributes against the developer's documentation and the site's intervention risk management practice." }
+
+  - id: ONC-SMART-APP
+    version: 1
+    hazard_area: api
+    title: SMART app registration changed
+    watch: { source: smart_client }
+    fields: [is_enabled, scope, grant_types, redirect_uri, dsi_type, skip_ehr_launch_authorization_flow, revoke_date]
+    suggest:
+      severity: significant
+      hazard: "An app gains access to patient data, or permission to write it, without review."
+    modes:
+      us_onc: { criteria: ["(g)(10)"], test_tool: manual, obligation: "Review the app's scopes, launch settings and decision support type, and record the approval." }
+
+  - id: ONC-ROUTE
+    version: 1
+    hazard_area: medicines
+    title: Medication route list changed
+    watch: { source: list, targets: [drug_route] }
+    fields: [title, codes, notes, mapping, activity]
+    suggest:
+      severity: considerable
+      hazard: "A route is shown, coded or sent differently from what the prescriber chose (for example eye drops coded as sublingual)."
+    modes:
+      us_onc: { criteria: ["(a)(1)", "(b)(1)"], test_tool: schematron, sed_review: true, obligation: "Check the route codes in a generated C-CDA validate and match what was prescribed." }
+
+  - id: ONC-DEM-LISTS
+    version: 1
+    hazard_area: patient_identification
+    title: Demographic code list changed
+    watch: { source: list, targets: [race, ethnicity, language, administrative_sex, sexual_orientation, gender_identity, pronoun] }
+    fields: [title, codes, notes, mapping, activity]
+    suggest:
+      severity: significant
+      hazard: "Race, ethnicity, language, sex or gender identity is recorded or sent with a different code than the patient gave."
+    modes:
+      us_onc: { criteria: ["(a)(5)", "(b)(1)", "(g)(10)"], test_tool: manual, obligation: "Check the codes still match the USCDI code sets in demographics, C-CDA and FHIR output." }
+
+  - id: ONC-DEM-LAYOUT
+    version: 1
+    hazard_area: patient_identification
+    title: Demographics form layout changed
+    watch: { source: layout, targets: [DEM] }
+    fields: [title, data_type, list_id, uor, edit_options]
+    suggest:
+      severity: minor
+      hazard: "A USCDI demographic field is hidden, made optional or bound to a different list."
+    modes:
+      us_onc: { criteria: ["(a)(5)"], test_tool: manual, sed_review: true, obligation: "Run the demographics test procedure; review the SED evidence." }
+
+  - id: ONC-TERMINOLOGY
+    version: 1
+    hazard_area: terminology
+    title: Terminology release imported or changed
+    watch: { source: terminology }
+    suggest:
+      severity: minor
+      hazard: "Codes are added, retired or remapped, so a coded entry or measure value set changes meaning."
+    modes:
+      us_onc: { criteria: ["(b)(1)", "(c)(1)", "(g)(10)"], test_tool: manual, obligation: "Spot-check coded output (C-CDA, FHIR, QRDA) against the new release." }

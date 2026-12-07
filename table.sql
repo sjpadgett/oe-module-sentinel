@@ -111,6 +111,7 @@ CREATE TABLE `mod_sentinel_finding` (
   `signed_off_by` BIGINT DEFAULT NULL,
   `signed_off_at` DATETIME DEFAULT NULL,
   `signoff_registration` VARCHAR(64) DEFAULT NULL,
+  `mode_data_json` MEDIUMTEXT COMMENT 'Mode-specific fields as JSON (US ONC: criteria, certification impact, SED review)',
   `created_at` DATETIME NOT NULL,
   `updated_at` DATETIME NOT NULL,
   PRIMARY KEY (`id`),
@@ -203,4 +204,25 @@ CREATE TABLE `mod_sentinel_report` (
   `registration` VARCHAR(64) NOT NULL,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB COMMENT='Signed safety change reports';
+#EndIf
+
+#IfMissingColumn mod_sentinel_finding mode_data_json
+ALTER TABLE `mod_sentinel_finding` ADD COLUMN `mode_data_json` MEDIUMTEXT COMMENT 'Mode-specific fields as JSON (US ONC: criteria, certification impact, SED review)';
+#EndIf
+
+#IfNotTable mod_sentinel_test_result
+CREATE TABLE `mod_sentinel_test_result` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `finding_id` BIGINT UNSIGNED NOT NULL,
+  `criterion` VARCHAR(32) NOT NULL COMMENT '45 CFR 170.315 criterion, e.g. (b)(1)',
+  `tool` VARCHAR(16) NOT NULL,
+  `tool_version` VARCHAR(64) NOT NULL DEFAULT '',
+  `outcome` VARCHAR(8) NOT NULL,
+  `evidence` TEXT NOT NULL,
+  `run_at` DATE NOT NULL,
+  `recorded_by` BIGINT NOT NULL,
+  `recorded_at` DATETIME NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `finding_id` (`finding_id`)
+) ENGINE=InnoDB COMMENT='US ONC criterion re-test results';
 #EndIf

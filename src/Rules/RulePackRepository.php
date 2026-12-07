@@ -130,7 +130,7 @@ final readonly class RulePackRepository
                         SourceType::ListOption => $lists[$target] = true,
                         SourceType::GlobalSetting => $globals[$target] = true,
                         SourceType::Layout => $layouts[$target] = true,
-                        SourceType::File, SourceType::ClinicalRule, SourceType::Terminology => null,
+                        SourceType::File, SourceType::ClinicalRule, SourceType::Terminology, SourceType::SmartClient, SourceType::DsiAttribute => null,
                     };
                 }
             }

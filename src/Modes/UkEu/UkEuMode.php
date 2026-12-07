@@ -107,8 +107,8 @@ final readonly class UkEuMode implements ModeInterface
     private function signedReportForVersion(): CheckResult
     {
         $rows = RowValue::rows(QueryUtils::fetchRecords(
-            'SELECT `signed_at` FROM `mod_sentinel_report` WHERE `openemr_version` = ? ORDER BY `id` DESC LIMIT 1',
-            [$this->openemrVersion],
+            'SELECT `signed_at` FROM `mod_sentinel_report` WHERE `kind` = ? AND `openemr_version` = ? ORDER BY `id` DESC LIMIT 1',
+            ['safety_change', $this->openemrVersion],
         ));
         if ($rows === []) {
             return new CheckResult(CheckStatus::Gap, 'No signed safety change report for OpenEMR ' . $this->openemrVersion . '.');

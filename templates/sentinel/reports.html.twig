@@ -8,9 +8,28 @@
  # @license   https://github.com/openemr/openemr/blob/master/LICENSE GNU General Public License 3
  #}
 {% extends "sentinel/layout.html.twig" %}
+{% macro sign_form(kind, title, from, to, csrf, self, credential) %}
+    <form method="post" action="{{ self|attr }}?action=sign_report" class="card card-body bg-light">
+        <input type="hidden" name="csrf_token_form" value="{{ csrf|attr }}">
+        <input type="hidden" name="kind" value="{{ kind|attr }}">
+        <h6>{{ title|xlt }}</h6>
+        <p class="small text-muted">{{ "Signing records a fingerprint of the report for this period and the installed OpenEMR version."|xlt }}</p>
+        <div class="form-row">
+            <div class="col"><input type="date" name="from" value="{{ from|attr }}" class="form-control form-control-sm"></div>
+            <div class="col"><input type="date" name="to" value="{{ to|attr }}" class="form-control form-control-sm"></div>
+        </div>
+        <div class="form-row mt-2">
+            <div class="col"><input name="registration" class="form-control form-control-sm" placeholder="{{ credential|xla }}"></div>
+            <div class="col"><input type="password" name="password" autocomplete="current-password" class="form-control form-control-sm" placeholder="{{ 'Your password'|xla }}"></div>
+        </div>
+        <div><button class="btn btn-sm btn-primary mt-2">{{ "Sign report"|xlt }}</button></div>
+    </form>
+{% endmacro %}
+{% import _self as ui %}
 {% block content %}
 <div class="row">
 <div class="col-md-6">
+    {% if uk_enabled %}
     <h5>{{ "Hazard log"|xlt }}</h5>
     <p>{{ "Every finding, in the columns NHS hazard logs commonly use, as CSV for your own hazard log."|xlt }}</p>
     <a class="btn btn-sm btn-secondary" href="{{ self|attr }}?action=hazard_log">{{ "Download hazard log (CSV)"|xlt }}</a>
@@ -23,31 +42,29 @@
         <input type="date" name="to" value="{{ default_to|attr }}" class="form-control form-control-sm mr-2">
         <button class="btn btn-sm btn-secondary">{{ "Open report"|xlt }}</button>
     </form>
-    {% if perm.signoff %}
-    <form method="post" action="{{ self|attr }}?action=sign_report" class="card card-body bg-light">
-        <input type="hidden" name="csrf_token_form" value="{{ csrf|attr }}">
-        <h6>{{ "Sign a report"|xlt }}</h6>
-        <p class="small text-muted">{{ "Signing records a fingerprint of the report for this period and the installed OpenEMR version."|xlt }}</p>
-        <div class="form-row">
-            <div class="col"><input type="date" name="from" value="{{ default_from|attr }}" class="form-control form-control-sm"></div>
-            <div class="col"><input type="date" name="to" value="{{ default_to|attr }}" class="form-control form-control-sm"></div>
-        </div>
-        <div class="form-row mt-2">
-            <div class="col"><input name="registration" class="form-control form-control-sm" placeholder="{{ 'Registration number'|xla }}"></div>
-            <div class="col"><input type="password" name="password" autocomplete="current-password" class="form-control form-control-sm" placeholder="{{ 'Your password'|xla }}"></div>
-        </div>
-        <div><button class="btn btn-sm btn-primary mt-2">{{ "Sign report"|xlt }}</button></div>
+    {% if perm.signoff %}{{ ui.sign_form('safety_change', 'Sign a safety change report', default_from, default_to, csrf, self, 'Registration number') }}{% endif %}
+    {% endif %}
+
+    {% if onc_enabled %}
+    <h5 class="{{ uk_enabled ? 'mt-4' : '' }}">{{ "Certified-criteria change report (US ONC)"|xlt }}</h5>
+    <p>{{ "Changes by 170.315 criterion with certification impact and re-tests, plus the certified-build comparison, SED impact list, (b)(11) source-attribute gaps and QMS record counts. Choose 1 January to 31 December for the Real World Testing year."|xlt }}</p>
+    <form method="get" action="{{ self|attr }}" target="_blank" class="form-inline mb-2">
+        <input type="date" name="from" value="{{ year_from|attr }}" class="form-control form-control-sm mr-2">
+        <input type="date" name="to" value="{{ default_to|attr }}" class="form-control form-control-sm mr-2">
+        <button class="btn btn-sm btn-secondary mr-2" name="action" value="onc_report">{{ "Open report"|xlt }}</button>
+        <button class="btn btn-sm btn-outline-secondary" name="action" value="onc_csv">{{ "Criteria log (CSV)"|xlt }}</button>
     </form>
+    {% if perm.signoff %}{{ ui.sign_form('onc_change', 'Sign a certified-criteria change report', year_from, default_to, csrf, self, 'Credential or role') }}{% endif %}
     {% endif %}
 </div>
 <div class="col-md-6">
     <h5>{{ "Signed reports"|xlt }}</h5>
     <table class="table table-sm small">
-        <thead><tr><th>{{ "Period"|xlt }}</th><th>{{ "Version"|xlt }}</th><th>{{ "Signed by"|xlt }}</th><th>{{ "Signed"|xlt }}</th><th>{{ "Fingerprint"|xlt }}</th></tr></thead>
+        <thead><tr><th>{{ "Report"|xlt }}</th><th>{{ "Period"|xlt }}</th><th>{{ "Version"|xlt }}</th><th>{{ "Signed by"|xlt }}</th><th>{{ "Signed"|xlt }}</th><th>{{ "Fingerprint"|xlt }}</th></tr></thead>
         {% for r in signed %}
-            <tr><td>{{ r.period_from|slice(0, 10)|text }} – {{ r.period_to|slice(0, 10)|text }}</td><td>{{ r.openemr_version|text }}</td><td>{{ r.signer|text }} ({{ r.registration|text }})</td><td>{{ r.signed_at|text }}</td><td class="sen-hash" title="{{ r.content_sha256|attr }}">{{ r.content_sha256|slice(0, 12)|text }}</td></tr>
+            <tr><td>{{ r.kind == 'onc_change' ? 'Certified criteria'|xlt : 'Safety change'|xlt }}</td><td>{{ r.period_from|slice(0, 10)|text }} – {{ r.period_to|slice(0, 10)|text }}</td><td>{{ r.openemr_version|text }}</td><td>{{ r.signer|text }} ({{ r.registration|text }})</td><td>{{ r.signed_at|text }}</td><td class="sen-hash" title="{{ r.content_sha256|attr }}">{{ r.content_sha256|slice(0, 12)|text }}</td></tr>
         {% else %}
-            <tr><td colspan="5" class="text-muted">{{ "None yet."|xlt }}</td></tr>
+            <tr><td colspan="6" class="text-muted">{{ "None yet."|xlt }}</td></tr>
         {% endfor %}
     </table>
 </div>
