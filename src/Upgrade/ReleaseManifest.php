@@ -43,17 +43,17 @@ final readonly class ReleaseManifest
     }
 
     /**
-     * @throws \UnexpectedValueException when the JSON is not a manifest, or its checksum does not match
+     * @throws ManifestException when the JSON is not a manifest, or its checksum does not match
      */
     public static function fromJson(string $json): self
     {
         try {
             $data = json_decode($json, true, 64, JSON_THROW_ON_ERROR);
         } catch (\JsonException $e) {
-            throw new \UnexpectedValueException('Release manifest is not valid JSON', 0, $e);
+            throw new ManifestException('Release manifest is not valid JSON', 0, $e);
         }
         if (!is_array($data) || !is_string($data['openemr_version'] ?? null) || !is_array($data['files'] ?? null)) {
-            throw new \UnexpectedValueException('Release manifest needs openemr_version and files');
+            throw new ManifestException('Release manifest needs openemr_version and files');
         }
         $files = [];
         foreach ($data['files'] as $path => $hash) {
@@ -80,7 +80,7 @@ final readonly class ReleaseManifest
             return $manifest;
         }
         if (!hash_equals($manifest->checksum(), $checksum)) {
-            throw new \UnexpectedValueException('Release manifest checksum does not match its content');
+            throw new ManifestException('Release manifest checksum does not match its content');
         }
         return new self($manifest->openemrVersion, $manifest->generatedAt, $manifest->files, $manifest->upgradeScripts, $manifest->source, true);
     }

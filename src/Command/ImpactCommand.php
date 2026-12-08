@@ -15,6 +15,7 @@ declare(strict_types=1);
 namespace OpenEMR\Modules\Sentinel\Command;
 
 use OpenEMR\Modules\Sentinel\Container;
+use OpenEMR\Modules\Sentinel\Upgrade\ManifestException;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
@@ -41,7 +42,7 @@ final class ImpactCommand extends Command
         $now = $c->clock()->now();
         try {
             $report = $c->upgradeService()->report($target, $now);
-        } catch (\UnexpectedValueException $e) {
+        } catch (ManifestException $e) {
             $output->writeln('<error>' . $e->getMessage() . '</error>');
             return Command::FAILURE;
         }

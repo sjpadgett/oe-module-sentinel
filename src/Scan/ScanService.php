@@ -137,7 +137,7 @@ final readonly class ScanService
             $summary->changesFound++;
             foreach ($packs as $pack) {
                 foreach ($this->matcher->match($change, $pack->rules) as $rule) {
-                    if ($this->findings->raise($changeId, $change, $rule, $pack, $now) !== null) {
+                    if ($this->findings->raise($changeId, $change, $rule, $pack, $now, $this->openemrVersion) !== null) {
                         $summary->findingsRaised++;
                     }
                 }

@@ -38,7 +38,9 @@
 <p>{{ "Every change Sentinel found in the period that can affect a 45 CFR 170.315 certified criterion, with its certification impact, re-tests and sign-off. A report covering a calendar year is the change evidence for that year's Real World Testing results. CHPL is authoritative for the certified criteria."|xlt }}</p>
 
 <h2>1. {{ "Certified build"|xlt }}</h2>
-{% if not has_manifest %}
+{% if manifest_invalid %}
+    <p class="gap">{{ "The release manifest for this version is not valid (it cannot be read, or its checksum does not match its content), so the build could not be compared with the certified release."|xlt }}</p>
+{% elseif not has_manifest %}
     <p class="muted">{{ "No release manifest for this version, so the build could not be compared with the certified release."|xlt }}</p>
 {% elseif drift is null %}
     <p class="muted">{{ "No scan has recorded file fingerprints yet."|xlt }}</p>

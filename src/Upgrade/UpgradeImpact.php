@@ -63,11 +63,25 @@ final readonly class UpgradeImpact
             $local = [...$drift['modified'], ...$drift['missing'], ...$drift['added']];
             sort($local);
         }
-        $conflicts = array_values(array_filter($local, static fn (string $path): bool => isset($changed[$path])));
+        // The upgrade installs the whole target release, so every local edit to a
+        // file the target ships is lost, not only edits to files the release
+        // changed. Those reverts are changes too, and are run through the rules.
+        $conflicts = [];
+        $reverts = [];
+        foreach ($local as $path) {
+            $ships = $target->files[$path] ?? null;
+            if (isset($changed[$path])) {
+                $conflicts[] = $path;
+            } elseif ($ships !== null && ($installed[$path] ?? null) !== $ships) {
+                $conflicts[] = $path;
+                $kind = isset($installed[$path]) ? ChangeKind::Modified : ChangeKind::Added;
+                $reverts[] = new Change(SourceType::File, CodeScanner::SCOPE, $path, $kind, ['content'], null, null, $ships);
+            }
+        }
 
         $hits = [];
         $matched = [];
-        foreach ($changes as $change) {
+        foreach ([...$changes, ...$reverts] as $change) {
             foreach ($this->hitsFor($change, '', $packs, $now) as $hit) {
                 $hits[] = $hit;
                 $matched[$change->key] = true;
@@ -76,10 +90,16 @@ final readonly class UpgradeImpact
 
         $scripts = $target->scriptsFrom($installedVersion);
         $tables = [];
+        $unplaced = [];
         foreach ($scripts as $script) {
             $tables = [...$tables, ...$script->tables];
             foreach ($script->touches as $touch) {
-                foreach (self::configChanges($touch) as $change) {
+                $configChanges = self::configChanges($touch);
+                if ($configChanges === []) {
+                    // e.g. a DELETE from list_options naming no list: no item to match rules against
+                    $unplaced[] = ['script' => $script->name, 'table' => $touch->table, 'kind' => $touch->kind->value];
+                }
+                foreach ($configChanges as $change) {
                     foreach ($this->hitsFor($change, $script->name, $packs, $now) as $hit) {
                         $hits[] = $hit;
                     }
@@ -100,7 +120,8 @@ final readonly class UpgradeImpact
             array_map(static fn (UpgradeScript $s): string => $s->name, $scripts),
             $tables,
             $hits,
-            count($changes) - count($matched),
+            count($changes) + count($reverts) - count($matched),
+            $unplaced,
         );
     }
 

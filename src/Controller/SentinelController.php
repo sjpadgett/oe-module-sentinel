@@ -34,6 +34,7 @@ use OpenEMR\Modules\Sentinel\Modes\UsOnc\OncReport;
 use OpenEMR\Modules\Sentinel\Modes\UsOnc\TestOutcome;
 use OpenEMR\Modules\Sentinel\Modes\UsOnc\TestTool;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\RowValue;
+use OpenEMR\Modules\Sentinel\Upgrade\ManifestException;
 use OpenEMR\Modules\Sentinel\Upgrade\ManifestStore;
 use OpenEMR\Modules\Sentinel\Workflow\Finding;
 use OpenEMR\Modules\Sentinel\Workflow\HashChain;
@@ -115,7 +116,7 @@ final readonly class SentinelController
             'n',
             [FindingState::SignedOff->value],
         );
-        $lastScan = RowValue::rows(QueryUtils::fetchRecords('SELECT * FROM `mod_sentinel_scan` ORDER BY `id` DESC LIMIT 1'));
+        $lastScan = RowValue::rows(QueryUtils::fetchRecords('SELECT * FROM `mod_sentinel_scan` WHERE `trigger_kind` <> ? ORDER BY `id` DESC LIMIT 1', [ScanTrigger::Impact->value]));
         $readiness = [];
         foreach ($this->c->modes() as $mode) {
             $byStatus = [];
@@ -484,7 +485,7 @@ final readonly class SentinelController
         if ($target !== '') {
             try {
                 $report = $service->report($target, $this->c->clock()->now());
-            } catch (\UnexpectedValueException $e) {
+            } catch (ManifestException $e) {
                 $messages[] = $e->getMessage();
             }
         }
@@ -516,7 +517,7 @@ final readonly class SentinelController
         $json = file_get_contents($file->getPathname());
         try {
             $manifest = $this->c->manifestStore()->save($json === false ? '' : $json);
-        } catch (\UnexpectedValueException $e) {
+        } catch (ManifestException $e) {
             return $this->upgrades('', [$e->getMessage()]);
         } catch (\RuntimeException $e) {
             $this->c->logger()->error('Sentinel could not save a release manifest', ['exception' => $e]);
@@ -535,7 +536,7 @@ final readonly class SentinelController
         try {
             $service = $this->c->upgradeService();
             $counts = $service->raiseFindings($service->report($target, $now), $now);
-        } catch (\UnexpectedValueException $e) {
+        } catch (ManifestException $e) {
             return $this->upgrades($target, [$e->getMessage()]);
         }
         return $this->upgrades($target, [sprintf(

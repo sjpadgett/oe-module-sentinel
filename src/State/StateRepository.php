@@ -191,11 +191,15 @@ final class StateRepository
 
     /**
      * Start time of the last completed scan, used to bound audit-log attribution.
+     *
+     * A pre-upgrade impact run is recorded as a scan but reads nothing from the
+     * site, so it does not count: changes made before it are still unattributed.
      */
     public function lastScanStartedAt(): ?string
     {
         $rows = RowValue::rows(QueryUtils::fetchRecords(
-            "SELECT `started_at` FROM `mod_sentinel_scan` WHERE `status` = 'complete' ORDER BY `id` DESC LIMIT 1",
+            "SELECT `started_at` FROM `mod_sentinel_scan` WHERE `status` = 'complete' AND `trigger_kind` <> ? ORDER BY `id` DESC LIMIT 1",
+            [ScanTrigger::Impact->value],
         ));
         return $rows === [] ? null : RowValue::get($rows[0], 'started_at');
     }

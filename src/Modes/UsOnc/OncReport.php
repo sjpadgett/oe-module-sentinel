@@ -23,7 +23,7 @@ use OpenEMR\Modules\Sentinel\Workflow\FindingRepository;
 
 /**
  * @phpstan-type ReportRow array{f: Finding, onc: OncFindingData, tests: list<TestResult>, retest_done: bool}
- * @phpstan-type ReportData array{rows: list<ReportRow>, by_criterion: array<string, list<ReportRow>>, retests: list<ReportRow>, sed: list<ReportRow>, dsi: array{rules: list<string>, apps: list<string>}, qms: array{approvals: int, events: int, tests: int}, drift: ?array{modified: list<string>, missing: list<string>, added: list<string>}, has_manifest: bool, chpl: string, certified_version: string}
+ * @phpstan-type ReportData array{rows: list<ReportRow>, by_criterion: array<string, list<ReportRow>>, retests: list<ReportRow>, sed: list<ReportRow>, dsi: array{rules: list<string>, apps: list<string>}, qms: array{approvals: int, events: int, tests: int}, drift: ?array{modified: list<string>, missing: list<string>, added: list<string>}, has_manifest: bool, manifest_invalid: bool, chpl: string, certified_version: string}
  */
 final readonly class OncReport
 {
@@ -84,7 +84,14 @@ final readonly class OncReport
     public function build(string $from, string $to): array
     {
         $rows = $this->rows($from, $to);
-        $manifest = $this->mode->manifest();
+        $manifestInvalid = false;
+        try {
+            $manifest = $this->mode->manifest();
+        } catch (\OpenEMR\Modules\Sentinel\Upgrade\ManifestException) {
+            // Unreadable, or its checksum does not match: the build cannot be compared.
+            $manifest = null;
+            $manifestInvalid = true;
+        }
         return [
             'rows' => $rows,
             'by_criterion' => self::byCriterion($rows),
@@ -94,6 +101,7 @@ final readonly class OncReport
             'qms' => $this->mode->qmsCounts(),
             'drift' => $manifest === null ? null : $this->mode->drift($manifest),
             'has_manifest' => $manifest !== null,
+            'manifest_invalid' => $manifestInvalid,
             'chpl' => CriteriaMap::CHPL_LISTING,
             'certified_version' => CriteriaMap::CERTIFIED_VERSION,
         ];

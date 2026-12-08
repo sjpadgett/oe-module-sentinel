@@ -24,6 +24,7 @@ final readonly class ImpactReport
      * @param list<string>                                  $scripts       database upgrade scripts that will run, in order
      * @param list<string>                                  $schemaTables  tables whose structure those scripts change
      * @param list<ImpactHit>                               $hits
+     * @param list<array{script: string, table: string, kind: string}> $unplaced watched-table statements that name no item, so no rule can be matched
      */
     public function __construct(
         public string $installedVersion,
@@ -37,6 +38,7 @@ final readonly class ImpactReport
         public array $schemaTables,
         public array $hits,
         public int $unmatchedFiles,
+        public array $unplaced = [],
     ) {
     }
 

@@ -47,17 +47,17 @@ final readonly class UpgradeService
     }
 
     /**
-     * @throws \UnexpectedValueException when there is no usable manifest for the target, or no scan yet
+     * @throws ManifestException when there is no usable manifest for the target, or no scan yet
      */
     public function report(string $targetVersion, \DateTimeImmutable $now): ImpactReport
     {
         $target = $this->store->load($targetVersion);
         if ($target === null) {
-            throw new \UnexpectedValueException('No release manifest for the target version');
+            throw new ManifestException('No release manifest for the target version');
         }
         $installed = $this->state->hashes(CodeScanner::SCOPE);
         if ($installed === []) {
-            throw new \UnexpectedValueException('Run a scan first, so Sentinel knows the installed files');
+            throw new ManifestException('Run a scan first, so Sentinel knows the installed files');
         }
         return $this->impact->analyse(
             $this->installedVersion,
@@ -71,24 +71,37 @@ final readonly class UpgradeService
 
     /**
      * Raise a pre-upgrade finding for every hit that names one item exactly.
-     * Running it again for the same target raises nothing new.
+     * Running it again for the same target raises nothing new, and records no
+     * impact run or predicted change when there is nothing new to raise.
      *
      * @return array{created: int, existing: int, broad: int}
      */
     public function raiseFindings(ImpactReport $report, \DateTimeImmutable $now): array
     {
         $counts = ['created' => 0, 'existing' => 0, 'broad' => 0];
-        $scanId = $this->state->startScan(ScanTrigger::Impact, $this->installedVersion, $now);
+        $scanId = null;
         $summary = new ScanSummary();
         $changeIds = [];
+        $seen = [];
         try {
             foreach ($report->hits as $hit) {
                 if (!$hit->exact()) {
                     $counts['broad']++;
                     continue;
                 }
-                $summary->itemsScanned++;
                 $key = $hit->change->scope . "\n" . $hit->change->key;
+                $ruleKey = $hit->rule->id . "\n" . $hit->change->source->value . "\n" . $key;
+                if (isset($seen[$ruleKey])) {
+                    // Another statement or script changes the same item: one finding covers both.
+                    continue;
+                }
+                $seen[$ruleKey] = true;
+                if ($this->findings->predictionPending($hit->rule, $hit->change, $report->targetVersion)) {
+                    $counts['existing']++;
+                    continue;
+                }
+                $scanId ??= $this->state->startScan(ScanTrigger::Impact, $this->installedVersion, $now);
+                $summary->itemsScanned++;
                 if (!isset($changeIds[$key])) {
                     $changeIds[$key] = $this->state->recordChange($scanId, $hit->change, null, ScanTrigger::Impact->defaultAttribution(), $now);
                     $summary->changesFound++;
@@ -101,9 +114,13 @@ final readonly class UpgradeService
                     $summary->findingsRaised++;
                 }
             }
-            $this->state->finishScan($scanId, $summary, 'complete', $now);
+            if ($scanId !== null) {
+                $this->state->finishScan($scanId, $summary, 'complete', $now);
+            }
         } catch (\Throwable $e) {
-            $this->state->finishScan($scanId, $summary, 'failed', $now);
+            if ($scanId !== null) {
+                $this->state->finishScan($scanId, $summary, 'failed', $now);
+            }
             throw $e;
         }
         return $counts;

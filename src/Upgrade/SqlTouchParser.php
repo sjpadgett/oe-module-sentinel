@@ -60,27 +60,76 @@ final class SqlTouchParser
     }
 
     /**
-     * Split a script into statements, dropping comment and #If directive lines.
+     * Split a script into statements, dropping comments and #If directive lines.
      *
      * @return list<string>
      */
     public static function statements(string $sql): array
     {
-        $kept = [];
-        $lines = preg_split('/\R/', $sql);
-        foreach ($lines === false ? [] : $lines as $line) {
-            $trimmed = ltrim($line);
-            if (str_starts_with($trimmed, '--') || str_starts_with($trimmed, '#')) {
-                continue;
-            }
-            $kept[] = $line;
-        }
         $out = [];
-        foreach (self::split(implode("\n", $kept), ';', false) as $statement) {
+        foreach (self::split(self::withoutComments($sql), ';', false) as $statement) {
             $statement = trim($statement);
             if ($statement !== '') {
                 $out[] = $statement;
             }
+        }
+        return $out;
+    }
+
+    /**
+     * The script with its comments removed: "-- " and "#" to the end of the
+     * line (so #If directives too) and slash-star blocks, wherever they start
+     * outside a quoted string. A comment after a statement on the same line
+     * must not become the start of the next statement, and a quote inside a
+     * comment must not open a string.
+     */
+    private static function withoutComments(string $sql): string
+    {
+        $out = '';
+        $quote = null;
+        $length = strlen($sql);
+        for ($i = 0; $i < $length; $i++) {
+            if ($quote !== null) {
+                // Copy up to the next quote or escape in one step.
+                $run = strcspn($sql, $quote . '\\', $i);
+                $out .= substr($sql, $i, $run);
+                $i += $run;
+                if ($i >= $length) {
+                    break;
+                }
+                $ch = $sql[$i];
+                $out .= $ch;
+                if ($ch === '\\' && $i + 1 < $length) {
+                    $out .= $sql[++$i];
+                } elseif ($ch === $quote) {
+                    $quote = null;
+                }
+                continue;
+            }
+            // Copy up to the next character that can start a comment or a string.
+            $run = strcspn($sql, "#-/'\"`", $i);
+            $out .= substr($sql, $i, $run);
+            $i += $run;
+            if ($i >= $length) {
+                break;
+            }
+            $ch = $sql[$i];
+            $next = $sql[$i + 1] ?? '';
+            if ($ch === '#' || ($ch === '-' && $next === '-' && in_array($sql[$i + 2] ?? "\n", [' ', "\t", "\r", "\n"], true))) {
+                $end = strpos($sql, "\n", $i);
+                $i = $end === false ? $length : $end - 1;
+                continue;
+            }
+            if ($ch === '/' && $next === '*') {
+                $end = strpos($sql, '*/', $i + 2);
+                $i = $end === false ? $length : $end + 1;
+                $out .= ' ';
+                continue;
+            }
+            if ($ch === "'" || $ch === '"' || $ch === '`') {
+                $quote = $ch;
+            }
+            $out .= $ch;
         }
         return $out;
     }

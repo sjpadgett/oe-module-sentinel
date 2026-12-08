@@ -76,6 +76,18 @@ final class UpgradeImpactTest extends TestCase
         self::assertEquals($t[0], SqlTouch::fromArray($t[0]->toArray()));
     }
 
+    public function testParserIgnoresCommentsAfterAStatement(): void
+    {
+        $sql = <<<'SQL_UPGRADE'
+            UPDATE `globals` SET `gl_value` = '1' WHERE `gl_name` = 'a'; -- don't skip what follows
+            UPDATE `globals` SET `gl_value` = '2' WHERE `gl_name` = 'b'; # it's a comment
+            /* a block; with 'quotes */ UPDATE `globals` SET `gl_value` = '-- not a comment' WHERE `gl_name` = 'c';
+            SQL_UPGRADE;
+        $touches = (new SqlTouchParser())->parse($sql)['touches'];
+        self::assertSame([['a'], ['b'], ['c']], array_map(static fn (SqlTouch $t): array => $t->key('gl_name'), $touches));
+        self::assertSame('-- not a comment', $touches[2]->values['gl_value']);
+    }
+
     public function testUpgradeScriptVersionsAndOrdering(): void
     {
         self::assertSame(['8.1.0', '8.2.0'], UpgradeScript::versions('8_1_0-to-8_2_0_upgrade.sql'));
@@ -159,10 +171,12 @@ final class UpgradeImpactTest extends TestCase
 
         self::assertSame(['modified' => 2, 'added' => 1, 'removed' => 1], $report->fileCounts);
         self::assertSame(['interface/y.php', 'src/Services/Cda/Gen.php'], $report->localChanges);
-        self::assertSame(['src/Services/Cda/Gen.php'], $report->conflicts);
+        // y.php is the same in both releases, but the upgrade still reverts the local edit
+        self::assertSame(['interface/y.php', 'src/Services/Cda/Gen.php'], $report->conflicts);
         self::assertSame(['8_1_0-to-8_2_0_upgrade.sql'], $report->scripts);
         self::assertSame(['new_table'], $report->schemaTables);
-        self::assertSame(1, $report->unmatchedFiles);
+        self::assertSame(2, $report->unmatchedFiles);
+        self::assertSame([], $report->unplaced);
 
         $ids = array_map(static fn (ImpactHit $hit): string => $hit->rule->id . ' ' . $hit->change->key, $report->hits);
         self::assertContains('ONC-CCDA-CODE src/Services/Cda/Gen.php', $ids);
@@ -186,6 +200,23 @@ final class UpgradeImpactTest extends TestCase
         self::assertArrayHasKey('(b)(1)', $report->byCriterion());
         self::assertArrayHasKey('medicines', $report->byHazardArea());
         self::assertCount(count($report->hits), [...$report->fileHits(), ...$report->configHits()]);
+    }
+
+    public function testRevertedLocalEditIsPredictedAndUnplacedStatementsAreListed(): void
+    {
+        $h = static fn (string $c): string => str_repeat($c, 64);
+        $files = ['src/Services/Cda/Gen.php' => $h('a')];
+        $sql = "DELETE FROM `list_options` WHERE `option_id` = 'x';\n";
+        $script = new UpgradeScript('8_1_0-to-8_2_0_upgrade.sql', '8.1.0', '8.2.0', (new SqlTouchParser())->parse($sql)['touches'], []);
+        $base = new ReleaseManifest('8.1.0', '', $files);
+        $target = new ReleaseManifest('8.2.0', '', $files, [$script->name => $script]);
+        $policies = new ModePolicies([ModeId::UsOnc->value => new UsOncPolicy(new CriteriaMap(), new TestResultRepository(), new SettingsRepository())]);
+        $report = (new UpgradeImpact(new RuleMatcher(), $policies))->analyse('8.1.0', ['src/Services/Cda/Gen.php' => $h('e')], $base, $target, [self::pack('us_onc/onc-certified-criteria.yaml')], new \DateTimeImmutable('2026-12-07'));
+
+        self::assertSame(['modified' => 0, 'added' => 0, 'removed' => 0], $report->fileCounts);
+        self::assertSame(['src/Services/Cda/Gen.php'], $report->conflicts);
+        self::assertSame($h('a'), self::hit($report->hits, 'ONC-CCDA-CODE', 'src/Services/Cda/Gen.php')->expectedHash());
+        self::assertSame([['script' => '8_1_0-to-8_2_0_upgrade.sql', 'table' => 'list_options', 'kind' => 'removed']], $report->unplaced);
     }
 
     public function testWithoutBaseTheInstalledFilesAreTheReference(): void

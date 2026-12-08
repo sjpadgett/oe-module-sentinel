@@ -40,7 +40,7 @@
                     {% if m.source %}<div class="small text-muted">{{ m.source|text }}</div>{% endif %}</td>
                 <td>{{ m.files|text }}</td>
                 <td>{{ m.scripts|text }}</td>
-                <td>{% if m.error %}<span class="text-danger">{{ m.error|xlt }}</span>{% elseif m.verified %}<span class="text-success">{{ "Verified"|xlt }}</span>{% else %}<span class="text-warning">{{ "None (older format)"|xlt }}</span>{% endif %}</td>
+                <td>{% if m.error %}<span class="text-danger">{{ m.error|xlt }}</span>{% elseif m.verified %}<span class="text-success" title="{{ "The content matches its own checksum, so it is complete and unedited since it was built. To check who built it, verify its build attestation."|xla }}">{{ "Matches"|xlt }}</span>{% else %}<span class="text-warning">{{ "None (older format)"|xlt }}</span>{% endif %}</td>
                 <td>{% if p %}{{ p.total|text }} <span class="small text-muted">({{ p.confirmed|text }} {{ "confirmed"|xlt }}, {{ p.closed|text }} {{ "signed off"|xlt }})</span>{% endif %}</td>
                 <td>{% if not m.error and m.version != installed %}<a class="btn btn-sm btn-outline-primary" href="{{ self|attr }}?action=upgrades&target={{ m.version|attr_url }}">{{ "Impact"|xlt }}</a>{% endif %}</td>
             </tr>
@@ -78,7 +78,7 @@
     <div class="alert alert-warning">{{ "There is no manifest for the installed version, so Sentinel compared the installed files directly with the target. Local changes cannot be told apart from the release, and any local change shows as a change the upgrade makes. Add the manifest for"|xlt }} {{ report.installedVersion|text }} {{ "for a precise report."|xlt }}</div>
 {% elseif report.conflicts %}
     <div class="alert alert-danger">
-        <strong>{{ "These locally changed files will be replaced by the upgrade."|xlt }}</strong> {{ "Re-apply or retire each change deliberately, and review its safety impact."|xlt }}
+        <strong>{{ "These locally changed files will be replaced by the upgrade, including files the new release did not change."|xlt }}</strong> {{ "Re-apply or retire each change deliberately, and review its safety impact."|xlt }}
         <ul class="mb-0 mt-1">{% for path in report.conflicts %}<li><code>{{ path|text }}</code></li>{% endfor %}</ul>
     </div>
 {% endif %}
@@ -122,6 +122,10 @@
         <h6>{{ "Not covered by a rule"|xlt }}</h6>
         <p class="small">{{ report.unmatchedFiles|text }} {{ "changed core files match no approved rule. They are recorded by the scan after the upgrade but raise no finding."|xlt }}</p>
         {% if report.baseAvailable %}<p class="small">{{ report.localChanges|length|text }} {{ "installed files differ from the installed release."|xlt }}</p>{% endif %}
+        {% if report.unplaced %}
+            <p class="small mb-1">{{ "These statements change a watched table without naming an item, so no rule can be matched. Review them by hand; the scan after the upgrade records what they change."|xlt }}</p>
+            <ul class="small">{% for u in report.unplaced %}<li><code>{{ u.script|text }}</code>: {{ u.kind|text }} <code>{{ u.table|text }}</code></li>{% endfor %}</ul>
+        {% endif %}
     </div>
 </div>
 {% endif %}

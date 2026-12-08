@@ -37,37 +37,73 @@ final readonly class FindingService
      * Create a finding for a change matched by a rule. If an earlier finding for the same
      * rule and item is still under review, the change is added to its history instead.
      *
+     * A pre-upgrade finding is only checked by a scan of the release it was
+     * predicted from: the files of that release (and so its version) are in
+     * place. A change seen while the site still runs an older version, such as
+     * a local edit before the upgrade, is not taken as the upgrade's change.
+     *
+     * @param string $openemrVersion version the scanned code reports; empty skips pre-upgrade findings
      * @return ?int the new finding's ID, or null when no new finding was created
      */
-    public function raise(int $changeId, Change $change, Rule $rule, RulePack $pack, \DateTimeImmutable $now): ?int
+    public function raise(int $changeId, Change $change, Rule $rule, RulePack $pack, \DateTimeImmutable $now, string $openemrVersion = ''): ?int
     {
-        $latest = $this->findings->latestFor($rule->id, $change->source, $change->key);
-        $differsFromPrediction = false;
-        if ($latest !== null && $latest->awaitingUpgrade()) {
-            if (self::confirms($latest, $change)) {
-                $this->findings->update($latest->id, ['confirmed_change_id' => $changeId, 'updated_at' => $now->format('Y-m-d H:i:s')]);
-                $this->findings->appendEvent($latest->id, $latest->state, $latest->state, null, $now, [
-                    'event' => 'upgrade_confirmed',
-                    'change_id' => $changeId,
-                    'change_kind' => $change->kind->value,
-                ]);
-                return null;
-            }
-            $differsFromPrediction = true;
+        $prediction = $openemrVersion === ''
+            ? null
+            : $this->findings->pendingPrediction($rule->id, $change->source, $change->key, $openemrVersion);
+        if ($prediction !== null) {
+            return $this->checkPrediction($prediction, $changeId, $change, $rule, $pack, $now);
         }
+        $latest = $this->findings->latestFor($rule->id, $change->source, $change->key);
         if ($latest !== null && !$latest->state->isClosed()) {
             $this->findings->appendEvent($latest->id, $latest->state, $latest->state, null, $now, [
-                'event' => $differsFromPrediction ? 'differs_from_prediction' : 'changed_again',
+                'event' => 'changed_again',
                 'change_id' => $changeId,
                 'change_kind' => $change->kind->value,
                 'changed_fields' => $change->changedFields,
             ]);
             return null;
         }
-        if ($latest !== null && !$rule->reopen && !$differsFromPrediction) {
+        if ($latest !== null && !$rule->reopen) {
             return null;
         }
         return $this->insertFinding($changeId, $change, $rule, $pack, $now, $latest?->id, [], ['event' => 'raised']);
+    }
+
+    /**
+     * Confirm a pre-upgrade finding with the change the upgrade made, or record that it differs:
+     * on the finding while it is under review, or as a new finding once it is closed.
+     *
+     * @return ?int the new finding's ID, or null when no new finding was created
+     */
+    private function checkPrediction(Finding $prediction, int $changeId, Change $change, Rule $rule, RulePack $pack, \DateTimeImmutable $now): ?int
+    {
+        if (self::confirms($prediction, $change)) {
+            $this->findings->update($prediction->id, ['confirmed_change_id' => $changeId, 'updated_at' => $now->format('Y-m-d H:i:s')]);
+            $this->findings->appendEvent($prediction->id, $prediction->state, $prediction->state, null, $now, [
+                'event' => 'upgrade_confirmed',
+                'change_id' => $changeId,
+                'change_kind' => $change->kind->value,
+            ]);
+            return null;
+        }
+        if (!$prediction->state->isClosed()) {
+            $this->findings->appendEvent($prediction->id, $prediction->state, $prediction->state, null, $now, [
+                'event' => 'differs_from_prediction',
+                'change_id' => $changeId,
+                'change_kind' => $change->kind->value,
+                'changed_fields' => $change->changedFields,
+            ]);
+            return null;
+        }
+        return $this->insertFinding($changeId, $change, $rule, $pack, $now, $prediction->id, [], ['event' => 'raised']);
+    }
+
+    /**
+     * Whether a pre-upgrade finding for this rule, item and target release is already waiting for the upgrade.
+     */
+    public function predictionPending(Rule $rule, Change $change, string $target): bool
+    {
+        return $this->findings->pendingPrediction($rule->id, $change->source, $change->key, $target) !== null;
     }
 
     /**

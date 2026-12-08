@@ -263,7 +263,9 @@ what upgrading to a release will change before you run it.
 fingerprint of every core file, and the watched rows (pick lists, layouts,
 globals, decision rules) that each `sql/X-to-Y_upgrade.sql` script writes. It
 carries a checksum of its own content, and a manifest whose checksum doesn't
-match is refused.
+match is refused. The checksum (shown as **Matches**) proves the file is
+complete and unedited since it was built, not who built it: check that with
+the build attestation before you upload it.
 
 - The [Release manifests](.github/workflows/release-manifests.yml) workflow
   builds one for each OpenEMR release tag and attaches them to Sentinel's
@@ -282,9 +284,13 @@ scan), the installed release's manifest, and the target's manifest.
 - **Core files changed** by the upgrade, and the approved rules they trigger.
 - **Settings changed** by the database upgrade scripts that will run, and the
   rules they trigger. A statement that names a whole list (for example, a
-  `DELETE` with no option ID) is shown, and checked after the upgrade.
-- **Local changes overwritten**: files this site changed that the upgrade
-  replaces. Each needs re-applying or retiring deliberately.
+  `DELETE` with no option ID) is shown, and checked after the upgrade. A
+  statement that names no list, layout or setting at all is listed for review
+  by hand.
+- **Local changes overwritten**: files this site changed that the target
+  release ships, whether or not the release changed them, since the upgrade
+  installs every file. Each needs re-applying or retiring deliberately, and the
+  revert is run through the rules like any other change.
 - Results by hazard area and, in US ONC mode, by certified criterion.
 - Without a manifest for the installed version, the installed files are
   compared with the target directly, so local changes can't be told apart.

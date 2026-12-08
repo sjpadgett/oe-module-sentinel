@@ -38,7 +38,7 @@ final readonly class ManifestStore
     }
 
     /**
-     * @throws \UnexpectedValueException when the file exists but is not a valid manifest
+     * @throws ManifestException when the file exists but is not a valid manifest
      */
     public function load(string $version): ?ReleaseManifest
     {
@@ -77,7 +77,7 @@ final readonly class ManifestStore
             try {
                 $manifest = ReleaseManifest::fromJson($json === false ? '' : $json);
                 $row = [...$row, 'version' => $manifest->openemrVersion, 'files' => count($manifest->files), 'scripts' => count($manifest->upgradeScripts), 'verified' => $manifest->verified, 'source' => $manifest->source, 'generated_at' => $manifest->generatedAt];
-            } catch (\UnexpectedValueException $e) {
+            } catch (ManifestException $e) {
                 $row['error'] = $e->getMessage();
             }
             $out[] = $row;
@@ -89,17 +89,17 @@ final readonly class ManifestStore
     /**
      * Check and save an uploaded manifest under its canonical name.
      *
-     * @throws \UnexpectedValueException when it is not a valid manifest
+     * @throws ManifestException when it is not a valid manifest
      * @throws \RuntimeException when it cannot be written
      */
     public function save(string $json): ReleaseManifest
     {
         if (strlen($json) > self::MAX_BYTES) {
-            throw new \UnexpectedValueException('Release manifest is too large');
+            throw new ManifestException('Release manifest is too large');
         }
         $manifest = ReleaseManifest::fromJson($json);
         if ($manifest->verified !== true) {
-            throw new \UnexpectedValueException('Release manifest has no checksum; build it again with this version of Sentinel');
+            throw new ManifestException('Release manifest has no checksum; build it again with this version of Sentinel');
         }
         $dir = $this->uploadDir();
         if ($dir === '' || (!is_dir($dir) && !mkdir($dir, 0770, true) && !is_dir($dir))) {
