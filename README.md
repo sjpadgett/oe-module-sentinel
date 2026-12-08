@@ -20,8 +20,8 @@ whether a change is safe or still conformant. It does not by itself make an
 organisation compliant with DCB0129, DCB0160 or the ONC Health IT Certification
 Program. CHPL is authoritative for the certified criteria.
 
-Status: **0.3.0, phases 1–4** (the base engine, the UK & EU mode, the US ONC
-mode and pre-upgrade impact).
+Status: **0.4.0, phases 1–5** (the base engine, the UK & EU mode, the US ONC
+mode, pre-upgrade impact, and immediate detection with the clinical task list).
 
 ## How a change flows
 
@@ -87,13 +87,15 @@ rule in an **approved** rule pack.
    module is enabled. To upgrade from an earlier Sentinel, replace the files
    and use **Upgrade** in Manage Modules. That runs the
    `X_Y_Z-to-A_B_C_upgrade.sql` scripts: 0.2.0 adds per-mode finding data and
-   the re-test table, and 0.3.0 adds the pre-upgrade finding columns.
+   the re-test table, and 0.3.0 adds the pre-upgrade finding columns. 0.4.0
+   needs no database change.
 2. **Open it** from **Admin → Clinical Safety Sentinel**.
 3. **Settings.** Tick the modes you need. Choose the Clinical Safety Officer and
    their registration number. Adjust the decision deadlines if your clinical risk
    management plan says otherwise. With US ONC on, decide whether a separate
    certification lead must approve re-tests (on by default) and the maximum
-   terminology age (12 months by default).
+   terminology age (12 months by default). Where OpenEMR has the clinical task
+   list, choose the queue that gets a task for each new finding.
 4. **Permissions.** Under **Administration → ACL**, grant the `sentinel`
    permissions to the right groups (see [Permissions](#permissions)).
    Superusers already hold all four.
@@ -214,6 +216,9 @@ criterion still works. On top of the steps above:
 
 ## When scans run
 
+- **The moment it is saved**, for pick lists, global settings, layouts and
+  decision rules, where OpenEMR reports these saves (see below). The changes
+  the save made are attributed to the user who saved, as "saved_by".
 - Hourly, as the background service `Sentinel_Scan`. The readiness checks of
   each enabled mode also run once a day.
 - Before and after a database upgrade (`sql_upgrade.php`). These changes are
@@ -225,6 +230,30 @@ criterion still works. On top of the steps above:
 A MySQL named lock stops two scans running at once. When exactly one user has
 an `edit_list` audit-log entry for a pick list since the last scan, that user
 is recorded as the person who made the change.
+
+**Immediate detection.** Newer OpenEMR versions dispatch an event when an
+administrator saves a pick list, the global settings, a layout or a decision
+rule (`configuration.list_options_saved`, `configuration.globals_saved`,
+`configuration.layout_saved`, `configuration.clinical_rule_saved`). Sentinel
+notes what was saved and by whom. When the request ends, it scans only those
+scopes, so the save is never slowed, and a finding is raised straight away.
+
+- Only the items the save changed are attributed to the user. Any other
+  difference found in the same scope, such as a direct database edit, is
+  attributed as usual.
+- A scope that has never been scanned is left for the next full scan to
+  baseline.
+- A save scan, like an impact run, doesn't count as the last full scan, so it
+  doesn't shorten the next scan's audit-log window.
+- On older OpenEMR versions nothing changes: the hourly scan finds every change.
+  **Settings** shows which applies.
+
+**Clinical task list.** Where OpenEMR has the clinical task list (#15721),
+choose a queue in **Settings** and each new finding, pre-upgrade findings
+included, gets one task there. The task is keyed `sentinel:finding:<id>`, due
+when the finding is, and urgent or ASAP for a major or catastrophic suggested
+severity. Signing the finding off completes it. The finding's history records
+the task.
 
 ## Readiness (UK & EU)
 

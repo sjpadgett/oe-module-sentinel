@@ -23,6 +23,7 @@ use OpenEMR\Modules\Sentinel\Command\ManifestCommand;
 use OpenEMR\Modules\Sentinel\Command\ReadinessCommand;
 use OpenEMR\Modules\Sentinel\Command\ScanCommand;
 use OpenEMR\Modules\Sentinel\Domain\ScanTrigger;
+use OpenEMR\Modules\Sentinel\Realtime\SaveEventListener;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 
@@ -44,6 +45,31 @@ final class Bootstrap
         $this->dispatcher->addListener(SQLUpgradeEvent::EVENT_UPGRADE_POST, $this->onUpgradePost(...));
         $this->dispatcher->addListener(CodeTypeInstalledEvent::EVENT_INSTALLED_POST, $this->onCodesInstalled(...));
         $this->dispatcher->addListener(CommandRunnerFilterEvent::EVENT_NAME, $this->addCommands(...));
+        $this->subscribeToSaves();
+    }
+
+    /**
+     * Scan what an administrator saves as soon as the request ends. The events
+     * exist only in newer OpenEMR; subscribing by name is harmless where they don't.
+     */
+    private function subscribeToSaves(): void
+    {
+        $listener = new SaveEventListener(
+            function (array $targets): void {
+                try {
+                    Container::instance()->scanService()->runSaved($targets);
+                } catch (\RuntimeException | \LogicException | \JsonException $e) {
+                    // The save itself already succeeded; the next scheduled scan will find the change.
+                    $this->logger->error('Sentinel save scan failed', ['exception' => $e]);
+                }
+            },
+            static function (\Closure $callback): void {
+                register_shutdown_function($callback);
+            },
+        );
+        foreach ($listener->handlers() as $eventName => $handler) {
+            $this->dispatcher->addListener($eventName, $handler);
+        }
     }
 
     public function addMenuItem(MenuEvent $event): MenuEvent

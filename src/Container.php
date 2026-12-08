@@ -22,6 +22,7 @@ use OpenEMR\BC\ServiceContainer;
 use OpenEMR\Core\OEGlobalsBag;
 use OpenEMR\Modules\Sentinel\Attribution\AuditLogAttributor;
 use OpenEMR\Modules\Sentinel\Domain\ModeId;
+use OpenEMR\Modules\Sentinel\Integration\TaskBridge;
 use OpenEMR\Modules\Sentinel\Modes\ModeInterface;
 use OpenEMR\Modules\Sentinel\Modes\Readiness\AttestationRepository;
 use OpenEMR\Modules\Sentinel\Modes\Readiness\ReadinessService;
@@ -37,7 +38,6 @@ use OpenEMR\Modules\Sentinel\Reports\ReportRepository;
 use OpenEMR\Modules\Sentinel\Rules\RuleMatcher;
 use OpenEMR\Modules\Sentinel\Rules\RulePackParser;
 use OpenEMR\Modules\Sentinel\Rules\RulePackRepository;
-use OpenEMR\Modules\Sentinel\Scan\ScanService;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\ClinicalRulesScanner;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\CodeScanner;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\DsiAttributeScanner;
@@ -46,6 +46,7 @@ use OpenEMR\Modules\Sentinel\Scan\Scanner\LayoutScanner;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\ListOptionsScanner;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\SmartClientScanner;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\TerminologyScanner;
+use OpenEMR\Modules\Sentinel\Scan\ScanService;
 use OpenEMR\Modules\Sentinel\Settings\SettingsRepository;
 use OpenEMR\Modules\Sentinel\State\Differ;
 use OpenEMR\Modules\Sentinel\State\StateRepository;
@@ -53,13 +54,16 @@ use OpenEMR\Modules\Sentinel\Upgrade\ManifestStore;
 use OpenEMR\Modules\Sentinel\Upgrade\TrustedKeys;
 use OpenEMR\Modules\Sentinel\Upgrade\UpgradeImpact;
 use OpenEMR\Modules\Sentinel\Upgrade\UpgradeService;
+use OpenEMR\Modules\Sentinel\Workflow\FindingNotifier;
 use OpenEMR\Modules\Sentinel\Workflow\FindingRepository;
 use OpenEMR\Modules\Sentinel\Workflow\FindingService;
 use OpenEMR\Modules\Sentinel\Workflow\ModePolicies;
+use OpenEMR\Modules\Sentinel\Workflow\NoFindingNotifier;
 use OpenEMR\Modules\Sentinel\Workflow\TransitionGuard;
 use OpenEMR\Services\VersionService;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
+use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 use Twig\Environment;
 use Twig\Loader\FilesystemLoader;
 
@@ -121,7 +125,33 @@ final class Container
 
     public function findingService(): FindingService
     {
-        return new FindingService($this->findings(), new TransitionGuard(), $this->settings(), $this->policies());
+        return new FindingService($this->findings(), new TransitionGuard(), $this->settings(), $this->policies(), $this->findingNotifier());
+    }
+
+    /**
+     * The clinical task list when this OpenEMR has one and its event dispatcher is running; otherwise no one.
+     */
+    public function findingNotifier(): FindingNotifier
+    {
+        $globals = OEGlobalsBag::getInstance();
+        if (!$globals->hasKernel()) {
+            return new NoFindingNotifier();
+        }
+        return $this->taskBridge($globals->getKernel()->getEventDispatcher());
+    }
+
+    /**
+     * Whether this OpenEMR has the clinical task list, so findings can be put on it.
+     */
+    public function taskBridgeAvailable(): bool
+    {
+        $notifier = $this->findingNotifier();
+        return $notifier instanceof TaskBridge && $notifier->available();
+    }
+
+    public function taskBridge(EventDispatcherInterface $dispatcher): TaskBridge
+    {
+        return new TaskBridge($dispatcher, $this->settings()->get(TaskBridge::QUEUE_SETTING) ?? '', $this->logger());
     }
 
     public function policies(): ModePolicies

@@ -23,6 +23,7 @@ namespace OpenEMR\Modules\Sentinel\Scan;
 use OpenEMR\Common\Database\QueryUtils;
 use OpenEMR\Modules\Sentinel\Attribution\AuditLogAttributor;
 use OpenEMR\Modules\Sentinel\Domain\ScanTrigger;
+use OpenEMR\Modules\Sentinel\Realtime\SaveTarget;
 use OpenEMR\Modules\Sentinel\Rules\RuleMatcher;
 use OpenEMR\Modules\Sentinel\Rules\RulePackRepository;
 use OpenEMR\Modules\Sentinel\Settings\SettingsRepository;
@@ -70,6 +71,81 @@ final readonly class ScanService
         } finally {
             QueryUtils::fetchSingleValue('SELECT RELEASE_LOCK(?) AS `released`', 'released', [self::LOCK_NAME]);
         }
+    }
+
+    /**
+     * Scan only the scopes a user just saved, straight after the save, and
+     * attribute the changes the save made to that user.
+     *
+     * A scope that has never been scanned is left for the next full scan to
+     * baseline, so a first save does not report the whole scope as changed.
+     *
+     * @param list<SaveTarget> $targets
+     * @return ?ScanSummary null when another scan is running (the next scheduled scan picks the change up)
+     */
+    public function runSaved(array $targets): ?ScanSummary
+    {
+        $byScope = [];
+        foreach ($targets as $target) {
+            $byScope[$target->scope] = isset($byScope[$target->scope]) ? $byScope[$target->scope]->merge($target) : $target;
+        }
+        if ($byScope === []) {
+            return new ScanSummary();
+        }
+        $locked = QueryUtils::fetchSingleValue('SELECT GET_LOCK(?, 0) AS `got`', 'got', [self::LOCK_NAME]);
+        if ($locked !== 1 && $locked !== '1') {
+            $this->logger->info('Sentinel save scan skipped: another scan is running', ['scopes' => array_keys($byScope)]);
+            return null;
+        }
+        try {
+            return $this->scanSaved($byScope);
+        } finally {
+            QueryUtils::fetchSingleValue('SELECT RELEASE_LOCK(?) AS `released`', 'released', [self::LOCK_NAME]);
+        }
+    }
+
+    /**
+     * @param array<string, SaveTarget> $byScope
+     */
+    private function scanSaved(array $byScope): ScanSummary
+    {
+        $packs = $this->rulePacks->active($this->settings->enabledModes());
+        $watch = RulePackRepository::watchList($packs);
+        $known = $this->state->knownScopes();
+        $since = $this->state->lastScanStartedAt();
+        $summary = new ScanSummary();
+        $scanId = null;
+        try {
+            foreach ($this->scanners as $scanner) {
+                $scopes = array_values(array_filter(
+                    $scanner->scopes($watch),
+                    static fn (string $scope): bool => isset($byScope[$scope], $known[$scope]),
+                ));
+                if ($scopes === []) {
+                    continue;
+                }
+                $scanId ??= $this->state->startScan(ScanTrigger::Save, $this->openemrVersion, $this->clock->now());
+                $after = [];
+                foreach ($scanner->scan($watch) as $item) {
+                    if (isset($byScope[$item->scope])) {
+                        $after[$item->scope][$item->key] = $item;
+                        $summary->itemsScanned++;
+                    }
+                }
+                foreach ($scopes as $scope) {
+                    $this->processScope($scope, $after[$scope] ?? [], $packs, $scanId, ScanTrigger::Save, $since, $summary, $byScope[$scope]);
+                }
+            }
+            if ($scanId !== null) {
+                $this->state->finishScan($scanId, $summary, 'complete', $this->clock->now());
+            }
+        } catch (\Throwable $e) {
+            if ($scanId !== null) {
+                $this->state->finishScan($scanId, $summary, 'failed', $this->clock->now());
+            }
+            throw $e;
+        }
+        return $summary;
     }
 
     private function scan(ScanTrigger $trigger): ScanSummary
@@ -120,13 +196,18 @@ final readonly class ScanService
      * @param array<string, SnapshotItem>                      $after
      * @param list<\OpenEMR\Modules\Sentinel\Rules\RulePack> $packs
      */
-    private function processScope(string $scope, array $after, array $packs, int $scanId, ScanTrigger $trigger, ?string $since, ScanSummary $summary): void
+    private function processScope(string $scope, array $after, array $packs, int $scanId, ScanTrigger $trigger, ?string $since, ScanSummary $summary, ?SaveTarget $saved = null): void
     {
         $changes = $this->differ->diff($this->state->load($scope), $after);
         foreach ($changes as $change) {
             $now = $this->clock->now();
-            $actor = $this->attributor->actorFor($change, $since);
-            $attribution = $actor !== null ? 'audit_log' : $trigger->defaultAttribution();
+            if ($saved !== null && $saved->actorUserId !== null && $saved->covers($change->key)) {
+                $actor = $saved->actorUserId;
+                $attribution = 'saved_by';
+            } else {
+                $actor = $this->attributor->actorFor($change, $since);
+                $attribution = $actor !== null ? 'audit_log' : $trigger->defaultAttribution();
+            }
             $changeId = $this->state->recordChange($scanId, $change, $actor, $attribution, $now);
             $item = $after[$change->key] ?? null;
             if ($item === null) {

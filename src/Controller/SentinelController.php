@@ -26,6 +26,7 @@ use OpenEMR\Modules\Sentinel\Domain\Likelihood;
 use OpenEMR\Modules\Sentinel\Domain\ModeId;
 use OpenEMR\Modules\Sentinel\Domain\ScanTrigger;
 use OpenEMR\Modules\Sentinel\Domain\Severity;
+use OpenEMR\Modules\Sentinel\Integration\TaskBridge;
 use OpenEMR\Modules\Sentinel\Modes\Readiness\CheckMethod;
 use OpenEMR\Modules\Sentinel\Modes\Readiness\CheckStatus;
 use OpenEMR\Modules\Sentinel\Modes\UsOnc\CertificationImpact;
@@ -33,6 +34,7 @@ use OpenEMR\Modules\Sentinel\Modes\UsOnc\OncFindingData;
 use OpenEMR\Modules\Sentinel\Modes\UsOnc\OncReport;
 use OpenEMR\Modules\Sentinel\Modes\UsOnc\TestOutcome;
 use OpenEMR\Modules\Sentinel\Modes\UsOnc\TestTool;
+use OpenEMR\Modules\Sentinel\Realtime\SaveEventListener;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\RowValue;
 use OpenEMR\Modules\Sentinel\Upgrade\ManifestException;
 use OpenEMR\Modules\Sentinel\Upgrade\ManifestStore;
@@ -40,8 +42,8 @@ use OpenEMR\Modules\Sentinel\Workflow\Finding;
 use OpenEMR\Modules\Sentinel\Workflow\HashChain;
 use OpenEMR\Modules\Sentinel\Workflow\RiskMatrix;
 use OpenEMR\Modules\Sentinel\Workflow\TransitionRequest;
-use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
+use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\Session\SessionInterface;
@@ -116,7 +118,7 @@ final readonly class SentinelController
             'n',
             [FindingState::SignedOff->value],
         );
-        $lastScan = RowValue::rows(QueryUtils::fetchRecords('SELECT * FROM `mod_sentinel_scan` WHERE `trigger_kind` <> ? ORDER BY `id` DESC LIMIT 1', [ScanTrigger::Impact->value]));
+        $lastScan = RowValue::rows(QueryUtils::fetchRecords('SELECT * FROM `mod_sentinel_scan` WHERE `trigger_kind` NOT IN (?, ?) ORDER BY `id` DESC LIMIT 1', ScanTrigger::partialValues()));
         $readiness = [];
         foreach ($this->c->modes() as $mode) {
             $byStatus = [];
@@ -699,9 +701,27 @@ final readonly class SentinelController
             'onc_dual_signoff' => $s->oncDualSignOff(),
             'terminology_months' => $s->terminologyMaxAgeMonths(),
             'manifest_dir' => $this->c->manifestDirs()[0],
+            'realtime_available' => SaveEventListener::available(),
+            'tasks_available' => $this->c->taskBridgeAvailable(),
+            'task_queues' => $this->taskQueues(),
+            'task_queue' => $s->get(TaskBridge::QUEUE_SETTING) ?? '',
             'messages' => $messages,
             'can_admin' => $this->can('admin'),
         ], 'settings');
+    }
+
+    /**
+     * The task list's queues (an empty list where this OpenEMR has none).
+     *
+     * @return list<array{option_id: string, title: string}>
+     */
+    private function taskQueues(): array
+    {
+        $out = [];
+        foreach (RowValue::rows(QueryUtils::fetchRecords("SELECT `option_id`, `title` FROM `list_options` WHERE `list_id` = 'task_queue' AND `activity` = 1 ORDER BY `seq`, `title`")) as $row) {
+            $out[] = ['option_id' => RowValue::get($row, 'option_id') ?? '', 'title' => RowValue::get($row, 'title') ?? ''];
+        }
+        return $out;
     }
 
     private function saveSettings(Request $request): Response
@@ -713,6 +733,10 @@ final readonly class SentinelController
         $cso = $request->request->getInt('cso_user_id');
         $s->set('cso_user_id', (string) max(0, $cso));
         $s->set('cso_registration', trim($request->request->getString('cso_registration')));
+        $queue = $request->request->getString('task_queue');
+        if ($queue === '' || in_array($queue, array_column($this->taskQueues(), 'option_id'), true)) {
+            $s->set(TaskBridge::QUEUE_SETTING, $queue);
+        }
         $modes = [];
         foreach ($request->request->all('modes') as $value) {
             $mode = is_string($value) ? ModeId::tryFrom($value) : null;

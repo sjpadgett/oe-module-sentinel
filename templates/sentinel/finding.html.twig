@@ -71,7 +71,8 @@
             <tr><th style="width:30%">{{ "What"|xlt }}</th><td>{{ f.source.label|xlt }} <code>{{ f.itemKey|text }}</code> {{ change.kind|text }}</td></tr>
             <tr><th>{{ "Detected"|xlt }}</th><td>{{ change.detected_at|text }}</td></tr>
             <tr><th>{{ "Made by"|xlt }}</th><td>
-                {% if change.actor_user_id %}{{ (users[change.actor_user_id] ?? change.actor_user_id)|text }} <small class="text-muted">({{ "from the audit log"|xlt }})</small>
+                {% if change.actor_user_id and change.attribution == 'saved_by' %}{{ (users[change.actor_user_id] ?? change.actor_user_id)|text }} <small class="text-muted">({{ "saved in OpenEMR and detected at once"|xlt }})</small>
+                {% elseif change.actor_user_id %}{{ (users[change.actor_user_id] ?? change.actor_user_id)|text }} <small class="text-muted">({{ "from the audit log"|xlt }})</small>
                 {% elseif change.attribution == 'predicted' %}{{ "OpenEMR upgrade (predicted from the release manifest)"|xlt }}
                 {% elseif change.attribution == 'upgrade' %}{{ "OpenEMR upgrade"|xlt }}
                 {% elseif change.attribution == 'import' %}{{ "Terminology import"|xlt }}

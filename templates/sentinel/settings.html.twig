@@ -44,6 +44,22 @@
     </div>
     <p class="small text-muted mt-1">{{ "Set these to match your clinical risk management plan. Before assessment, the rule's suggested severity sets the due date."|xlt }}</p>
 
+    <h5 class="mt-4">{{ "When a change is found"|xlt }}</h5>
+    <p class="small mb-1">
+        {% if realtime_available %}<span class="text-success">{{ "Immediate"|xlt }}:</span> {{ "pick lists, global settings, layouts and decision rules are checked the moment they are saved, and the change is attributed to the user who saved it. Everything else is found by the hourly scan."|xlt }}
+        {% else %}<span class="text-muted">{{ "Hourly"|xlt }}:</span> {{ "this version of OpenEMR does not report saves, so changes are found by the hourly scan."|xlt }}{% endif %}
+    </p>
+    {% if tasks_available %}
+    <div class="form-row">
+        <div class="col-md-5"><label class="small mb-0" for="task-queue">{{ "Put new findings on the task list, in the queue"|xlt }}</label>
+            <select name="task_queue" id="task-queue" class="form-control form-control-sm">
+                <option value="">{{ "No tasks"|xlt }}</option>
+                {% for q in task_queues %}<option value="{{ q.option_id|attr }}"{{ q.option_id == task_queue ? ' selected' : '' }}>{{ q.title|text }}</option>{% endfor %}
+            </select></div>
+    </div>
+    <p class="small text-muted mt-1">{{ "Each finding gets one task, due when the finding is. Signing the finding off completes it."|xlt }}</p>
+    {% endif %}
+
     {% if 'us_onc' in enabled %}
     <h5 class="mt-4">{{ "US ONC"|xlt }}</h5>
     <div class="form-check">

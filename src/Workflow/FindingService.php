@@ -30,6 +30,7 @@ final readonly class FindingService
         private TransitionGuard $guard,
         private SettingsRepository $settings,
         private ModePolicies $policies = new ModePolicies(),
+        private FindingNotifier $notifier = new NoFindingNotifier(),
     ) {
     }
 
@@ -180,7 +181,23 @@ final readonly class FindingService
             'reopens_finding_id' => $reopens,
             'mode_data' => $modeData,
         ]);
+        $this->notifyRaised($id, $rule, $change, $now);
         return $id;
+    }
+
+    /**
+     * Tell the notifier (the task list) about a new finding, and note the task in its history.
+     */
+    private function notifyRaised(int $id, Rule $rule, Change $change, \DateTimeImmutable $now): void
+    {
+        $finding = $this->findings->get($id);
+        if ($finding === null) {
+            return;
+        }
+        $taskUuid = $this->notifier->raised($id, $rule->title . ': ' . $change->key, $rule->suggestedSeverity, $finding->dueAt);
+        if ($taskUuid !== null) {
+            $this->findings->appendEvent($id, $finding->state, $finding->state, null, $now, ['event' => 'task_opened', 'task_uuid' => $taskUuid]);
+        }
     }
 
     /**
@@ -265,6 +282,9 @@ final readonly class FindingService
 
         $this->findings->update($finding->id, $values);
         $this->findings->appendEvent($finding->id, $finding->state, $request->target, $request->actorUserId, $now, $logged);
+        if ($request->target->isClosed() && $this->notifier->closed($finding->id)) {
+            $this->findings->appendEvent($finding->id, $request->target, $request->target, null, $now, ['event' => 'task_closed']);
+        }
         return [];
     }
 

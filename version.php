@@ -11,7 +11,7 @@
  */
 
 $v_major = '0';
-$v_minor = '3';
+$v_minor = '4';
 $v_patch = '0';
 $v_tag   = '';
 $v_database = 0;
