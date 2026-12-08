@@ -122,6 +122,7 @@ final readonly class UpgradeImpact
             $hits,
             count($changes) + count($reverts) - count($matched),
             $unplaced,
+            $target->signedBy,
         );
     }
 

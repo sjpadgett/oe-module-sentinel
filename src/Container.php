@@ -50,6 +50,7 @@ use OpenEMR\Modules\Sentinel\Settings\SettingsRepository;
 use OpenEMR\Modules\Sentinel\State\Differ;
 use OpenEMR\Modules\Sentinel\State\StateRepository;
 use OpenEMR\Modules\Sentinel\Upgrade\ManifestStore;
+use OpenEMR\Modules\Sentinel\Upgrade\TrustedKeys;
 use OpenEMR\Modules\Sentinel\Upgrade\UpgradeImpact;
 use OpenEMR\Modules\Sentinel\Upgrade\UpgradeService;
 use OpenEMR\Modules\Sentinel\Workflow\FindingRepository;
@@ -156,9 +157,23 @@ final class Container
         return $dirs;
     }
 
+    /**
+     * Keys trusted to sign release manifests: the site's own, then the one the Sentinel release workflow uses.
+     */
+    public function trustedKeys(): TrustedKeys
+    {
+        $dirs = [];
+        $siteDir = OEGlobalsBag::getInstance()->getString('OE_SITE_DIR');
+        if ($siteDir !== '') {
+            $dirs[] = $siteDir . '/documents/sentinel/keys';
+        }
+        $dirs[] = $this->moduleDir() . '/keys';
+        return new TrustedKeys($dirs);
+    }
+
     public function manifestStore(): ManifestStore
     {
-        return new ManifestStore($this->manifestDirs());
+        return new ManifestStore($this->manifestDirs(), $this->trustedKeys());
     }
 
     public function upgradeService(): UpgradeService
@@ -257,7 +272,7 @@ final class Container
 
     public function usOncMode(): UsOncMode
     {
-        return new UsOncMode($this->settings(), OEGlobalsBag::getInstance(), $this->clock(), $this->openemrVersion(), $this->manifestDirs(), new CriteriaMap(), $this->testResults());
+        return new UsOncMode($this->settings(), OEGlobalsBag::getInstance(), $this->clock(), $this->openemrVersion(), $this->manifestStore(), new CriteriaMap(), $this->testResults());
     }
 
     public function oncReport(): OncReport

@@ -24,6 +24,7 @@ final readonly class ImpactReport
      * @param list<string>                                  $scripts       database upgrade scripts that will run, in order
      * @param list<string>                                  $schemaTables  tables whose structure those scripts change
      * @param list<ImpactHit>                               $hits
+     * @param ?string                                       $targetSignedBy name of the trusted key that signed the target manifest; null when it is not signed by one
      * @param list<array{script: string, table: string, kind: string}> $unplaced watched-table statements that name no item, so no rule can be matched
      */
     public function __construct(
@@ -39,6 +40,7 @@ final readonly class ImpactReport
         public array $hits,
         public int $unmatchedFiles,
         public array $unplaced = [],
+        public ?string $targetSignedBy = null,
     ) {
     }
 

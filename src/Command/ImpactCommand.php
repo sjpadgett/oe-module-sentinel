@@ -47,7 +47,7 @@ final class ImpactCommand extends Command
             return Command::FAILURE;
         }
 
-        $output->writeln(sprintf('Upgrade %s -> %s%s', $report->installedVersion, $report->targetVersion, $report->targetVerified === true ? ' (manifest checksum verified)' : ''));
+        $output->writeln(sprintf('Upgrade %s -> %s%s', $report->installedVersion, $report->targetVersion, $report->targetSignedBy !== null ? ' (manifest signed by ' . $report->targetSignedBy . ')' : ' (manifest NOT signed by a trusted key)'));
         $output->writeln(sprintf(
             'Core files: %d modified, %d added, %d removed; %d not covered by any rule',
             $report->fileCounts['modified'],

@@ -250,8 +250,8 @@ was confirmed, a reference to the evidence, and the date they expire.
 
 **Release manifests.** ONC-01 compares the fingerprints from the last scan with
 the release manifest of the installed version (see
-[Before an upgrade](#before-an-upgrade)). Without a manifest the check reports
-"Not checked". Running a version other than the certified 8.1.0 is noted in the
+[Before an upgrade](#before-an-upgrade)). Without a manifest signed by a
+trusted key, the check reports "Not checked". Running a version other than the certified 8.1.0 is noted in the
 result.
 
 ## Before an upgrade
@@ -263,19 +263,37 @@ what upgrading to a release will change before you run it.
 fingerprint of every core file, and the watched rows (pick lists, layouts,
 globals, decision rules) that each `sql/X-to-Y_upgrade.sql` script writes. It
 carries a checksum of its own content, and a manifest whose checksum doesn't
-match is refused. The checksum (shown as **Matches**) proves the file is
-complete and unedited since it was built, not who built it: check that with
-the build attestation before you upload it.
+match is refused.
+
+**Signatures.** A checksum shows a manifest is intact, but anyone can build
+one from a modified copy of OpenEMR. So manifests are also signed (Ed25519),
+and Sentinel trusts a manifest only when a key it trusts signed it:
+
+- **Upload** (**Upgrades → Add a manifest**) accepts only a manifest signed by
+  a trusted key. A Sentinel administrator can't make a modified build look
+  like the release.
+- **ONC-01 and the ONC report** use only a signed manifest. An unsigned one
+  copied into the manifests folder is reported as "not signed by a key this
+  site trusts", and the build is not checked.
+- **Impact reports** also work from an unsigned manifest, with a warning.
+- **Trusted keys** are `<name>.pub` files in the module's `keys/` folder
+  (`sentinel-release.pub`, the key the release workflow signs with) and in
+  `sites/<site>/documents/sentinel/keys/`. Nothing in the web interface writes
+  to either folder; adding a key takes access to the server.
+
+Getting manifests:
 
 - The [Release manifests](.github/workflows/release-manifests.yml) workflow
-  builds one for each OpenEMR release tag and attaches them to Sentinel's
-  GitHub releases, with a signed build attestation. Check one with
+  builds and signs one for each OpenEMR release tag and attaches them to
+  Sentinel's GitHub releases. It also adds a build attestation, which you can
+  check with
   `gh attestation verify openemr-8.1.0.json -R sjpadgett/oe-module-sentinel`.
-- Upload it under **Upgrades → Add a manifest**, or copy it to
-  `sites/<site>/documents/sentinel/manifests/`. The module's own `manifests/`
-  folder is searched too.
-- To build one yourself, run `bin/console sentinel:manifest` on an unmodified
-  copy of a release, or `php bin/build-manifest.php --root=<checkout> --out=<file>`
+- To build and sign your own, create a site key with
+  `php bin/manifest-key.php --secret=<file> --public=<name>.pub`, put the
+  `.pub` file in `sites/<site>/documents/sentinel/keys/`, and keep the secret
+  key off the server. Then run `bin/console sentinel:manifest --sign-key=<file>`
+  on an unmodified copy of a release, or
+  `php bin/build-manifest.php --root=<checkout> --out=<file> --sign-key=<file>`
   without OpenEMR running.
 
 **The impact report** compares three sets of files: what is installed (the last

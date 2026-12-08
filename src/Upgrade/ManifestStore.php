@@ -29,6 +29,7 @@ final readonly class ManifestStore
      */
     public function __construct(
         private array $dirs,
+        private TrustedKeys $keys,
     ) {
     }
 
@@ -50,13 +51,13 @@ final readonly class ManifestStore
         if ($json === false) {
             return null;
         }
-        return ReleaseManifest::fromJson($json);
+        return $this->keys->check(ReleaseManifest::fromJson($json));
     }
 
     /**
      * Every manifest found, newest version first.
      *
-     * @return list<array{version: string, path: string, files: int, scripts: int, verified: ?bool, source: string, generated_at: string, error: string}>
+     * @return list<array{version: string, path: string, files: int, scripts: int, verified: ?bool, signed_by: ?string, key_id: ?string, source: string, generated_at: string, error: string}>
      */
     public function all(): array
     {
@@ -72,11 +73,11 @@ final readonly class ManifestStore
         }
         $out = [];
         foreach ($seen as $name => $path) {
-            $row = ['version' => substr($name, 8, -5), 'path' => $path, 'files' => 0, 'scripts' => 0, 'verified' => null, 'source' => '', 'generated_at' => '', 'error' => ''];
+            $row = ['version' => substr($name, 8, -5), 'path' => $path, 'files' => 0, 'scripts' => 0, 'verified' => null, 'signed_by' => null, 'key_id' => null, 'source' => '', 'generated_at' => '', 'error' => ''];
             $json = file_get_contents($path);
             try {
-                $manifest = ReleaseManifest::fromJson($json === false ? '' : $json);
-                $row = [...$row, 'version' => $manifest->openemrVersion, 'files' => count($manifest->files), 'scripts' => count($manifest->upgradeScripts), 'verified' => $manifest->verified, 'source' => $manifest->source, 'generated_at' => $manifest->generatedAt];
+                $manifest = $this->keys->check(ReleaseManifest::fromJson($json === false ? '' : $json));
+                $row = [...$row, 'version' => $manifest->openemrVersion, 'files' => count($manifest->files), 'scripts' => count($manifest->upgradeScripts), 'verified' => $manifest->verified, 'signed_by' => $manifest->signedBy, 'key_id' => $manifest->signature?->keyId, 'source' => $manifest->source, 'generated_at' => $manifest->generatedAt];
             } catch (ManifestException $e) {
                 $row['error'] = $e->getMessage();
             }
@@ -87,7 +88,9 @@ final readonly class ManifestStore
     }
 
     /**
-     * Check and save an uploaded manifest under its canonical name.
+     * Check and save an uploaded manifest under its canonical name. Only a
+     * manifest signed by a trusted key is accepted, so an upload cannot make
+     * a modified build look like the release.
      *
      * @throws ManifestException when it is not a valid manifest
      * @throws \RuntimeException when it cannot be written
@@ -97,9 +100,12 @@ final readonly class ManifestStore
         if (strlen($json) > self::MAX_BYTES) {
             throw new ManifestException('Release manifest is too large');
         }
-        $manifest = ReleaseManifest::fromJson($json);
+        $manifest = $this->keys->check(ReleaseManifest::fromJson($json));
         if ($manifest->verified !== true) {
             throw new ManifestException('Release manifest has no checksum; build it again with this version of Sentinel');
+        }
+        if ($manifest->signedBy === null) {
+            throw new ManifestException('Release manifest is not signed by a key this site trusts. Use the signed manifest attached to the Sentinel release.');
         }
         $dir = $this->uploadDir();
         if ($dir === '' || (!is_dir($dir) && !mkdir($dir, 0770, true) && !is_dir($dir))) {

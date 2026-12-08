@@ -3,8 +3,10 @@
 # Sites use them for the US ONC certified-build check and for pre-upgrade
 # impact (Upgrades screen, bin/console sentinel:impact).
 #
-# Every manifest carries a SHA-256 checksum of its content, and the workflow
-# adds a signed build provenance attestation. Check a downloaded manifest with:
+# Every manifest carries a SHA-256 checksum of its content and an Ed25519
+# signature made with the SENTINEL_SIGNING_KEY secret; Sentinel checks it
+# against keys/sentinel-release.pub before it trusts the manifest. The workflow
+# also adds a build provenance attestation, which can be checked with:
 #   gh attestation verify openemr-8.1.0.json -R sjpadgett/oe-module-sentinel
 #
 # Run it by hand (Actions > Release manifests > Run workflow), or publish a
@@ -37,13 +39,19 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'
+          extensions: sodium
           coverage: none
 
-      - name: Build manifests
+      - name: Build and sign manifests
         env:
           TAGS: ${{ github.event.inputs.tags }}
+          SENTINEL_SIGNING_KEY: ${{ secrets.SENTINEL_SIGNING_KEY }}
         run: |
           set -euo pipefail
+          if [ -z "$SENTINEL_SIGNING_KEY" ]; then
+            echo "::error::The SENTINEL_SIGNING_KEY secret is not set"
+            exit 1
+          fi
           tags="${TAGS:-$DEFAULT_TAGS}"
           mkdir -p dist
           for tag in $tags; do

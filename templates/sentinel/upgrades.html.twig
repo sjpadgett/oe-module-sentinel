@@ -32,7 +32,7 @@
 <div class="col-lg-7">
     <h5>{{ "Release manifests"|xlt }}</h5>
     <table class="table table-sm">
-        <thead><tr><th>{{ "OpenEMR"|xlt }}</th><th>{{ "Files"|xlt }}</th><th>{{ "Upgrade scripts"|xlt }}</th><th>{{ "Checksum"|xlt }}</th><th>{{ "Pre-upgrade findings"|xlt }}</th><th></th></tr></thead>
+        <thead><tr><th>{{ "OpenEMR"|xlt }}</th><th>{{ "Files"|xlt }}</th><th>{{ "Upgrade scripts"|xlt }}</th><th>{{ "Signature"|xlt }}</th><th>{{ "Pre-upgrade findings"|xlt }}</th><th></th></tr></thead>
         {% for m in manifests %}
             {% set p = predictions[m.version] ?? null %}
             <tr{{ m.version == target ? ' class="table-active"' : '' }}>
@@ -40,7 +40,7 @@
                     {% if m.source %}<div class="small text-muted">{{ m.source|text }}</div>{% endif %}</td>
                 <td>{{ m.files|text }}</td>
                 <td>{{ m.scripts|text }}</td>
-                <td>{% if m.error %}<span class="text-danger">{{ m.error|xlt }}</span>{% elseif m.verified %}<span class="text-success" title="{{ "The content matches its own checksum, so it is complete and unedited since it was built. To check who built it, verify its build attestation."|xla }}">{{ "Matches"|xlt }}</span>{% else %}<span class="text-warning">{{ "None (older format)"|xlt }}</span>{% endif %}</td>
+                <td>{% if m.error %}<span class="text-danger">{{ m.error|xlt }}</span>{% elseif m.signed_by %}<span class="text-success" title="{{ "Signed by a key this site trusts, and unedited since it was signed."|xla }}">{{ "Signed"|xlt }}: {{ m.signed_by|text }}</span>{% elseif m.key_id %}<span class="text-warning" title="{{ "Signed by a key this site does not trust. It is used for impact reports only."|xla }}">{{ "Unknown key"|xlt }} {{ m.key_id|text }}</span>{% else %}<span class="text-warning" title="{{ "Anyone can build an unsigned manifest, so it is used for impact reports only, never to show the build is certified."|xla }}">{{ "Unsigned"|xlt }}</span>{% endif %}</td>
                 <td>{% if p %}{{ p.total|text }} <span class="small text-muted">({{ p.confirmed|text }} {{ "confirmed"|xlt }}, {{ p.closed|text }} {{ "signed off"|xlt }})</span>{% endif %}</td>
                 <td>{% if not m.error and m.version != installed %}<a class="btn btn-sm btn-outline-primary" href="{{ self|attr }}?action=upgrades&target={{ m.version|attr_url }}">{{ "Impact"|xlt }}</a>{% endif %}</td>
             </tr>
@@ -60,12 +60,15 @@
         </div>
     </form>
     {% endif %}
-    <p class="small text-muted">{{ "Manifests for each OpenEMR release are published with Sentinel's releases on GitHub, with a build attestation you can check using gh attestation verify. You can also build one yourself on an unmodified copy of a release with bin/console sentinel:manifest. Only manifests with a valid checksum are accepted. Saved to"|xlt }} <code>{{ upload_dir|text }}</code>.</p>
+    <p class="small text-muted">{{ "Signed manifests for each OpenEMR release are attached to Sentinel's releases on GitHub. Only a manifest signed by a key this site trusts is accepted here, so an upload cannot make a modified build look certified. Trusted keys are the module's keys folder and the site's documents/sentinel/keys folder. Saved to"|xlt }} <code>{{ upload_dir|text }}</code>.</p>
 </div>
 </div>
 
 {% if report %}
 <h4 class="mt-4">{{ "Upgrading"|xlt }} {{ report.installedVersion|text }} → {{ report.targetVersion|text }}</h4>
+{% if not report.targetSignedBy %}
+    <div class="alert alert-warning">{{ "The manifest for this version is not signed by a key this site trusts. Check where it came from before relying on this report."|xlt }}</div>
+{% endif %}
 
 <div class="row text-center my-3">
     <div class="col"><div class="h3 mb-0">{{ report.hits|length|text }}</div><div class="small text-muted">{{ "rule hits"|xlt }}</div></div>

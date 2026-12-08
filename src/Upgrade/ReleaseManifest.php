@@ -7,7 +7,8 @@
  * Used to detect a modified build (US ONC certified-build check) and to
  * predict what an upgrade will change before it runs. Format 2 manifests carry
  * a SHA-256 checksum of their content; a manifest whose checksum does not
- * match is refused.
+ * match is refused. A manifest may also carry an Ed25519 signature over the
+ * checksum; TrustedKeys checks it and records which trusted key signed it.
  *
  * @package   OpenEMR
  * @link      https://www.open-emr.org
@@ -31,6 +32,7 @@ final readonly class ReleaseManifest
      * @param array<string, UpgradeScript> $upgradeScripts keyed by file name
      * @param string                       $source         where it was built from, e.g. "openemr/openemr@v8_1_0 (abc123)"
      * @param ?bool                        $verified       true when a checksum was present and matched; null for an unchecked format 1 manifest
+     * @param ?string                      $signedBy       name of the trusted key whose signature verified; set only by TrustedKeys::check()
      */
     public function __construct(
         public string $openemrVersion,
@@ -39,6 +41,8 @@ final readonly class ReleaseManifest
         public array $upgradeScripts = [],
         public string $source = '',
         public ?bool $verified = null,
+        public ?ManifestSignature $signature = null,
+        public ?string $signedBy = null,
     ) {
     }
 
@@ -76,18 +80,41 @@ final readonly class ReleaseManifest
             is_string($data['source'] ?? null) ? $data['source'] : '',
         );
         $checksum = $data['sha256'] ?? null;
+        $signature = is_array($data['signature'] ?? null) ? ManifestSignature::fromArray($data['signature']) : null;
         if (!is_string($checksum)) {
+            if ($signature !== null) {
+                throw new ManifestException('Release manifest is signed but has no checksum');
+            }
             return $manifest;
         }
         if (!hash_equals($manifest->checksum(), $checksum)) {
             throw new ManifestException('Release manifest checksum does not match its content');
         }
-        return new self($manifest->openemrVersion, $manifest->generatedAt, $manifest->files, $manifest->upgradeScripts, $manifest->source, true);
+        return new self($manifest->openemrVersion, $manifest->generatedAt, $manifest->files, $manifest->upgradeScripts, $manifest->source, true, $signature);
     }
 
     public function toJson(): string
     {
-        return json_encode([...$this->body(), 'sha256' => $this->checksum()], self::JSON_FLAGS) . "\n";
+        $data = [...$this->body(), 'sha256' => $this->checksum()];
+        if ($this->signature !== null) {
+            $data['signature'] = $this->signature->toArray();
+        }
+        return json_encode($data, self::JSON_FLAGS) . "\n";
+    }
+
+    /**
+     * The manifest signed with an Ed25519 secret key.
+     *
+     * @param string $secretKey raw 64-byte Ed25519 secret key
+     */
+    public function signedWith(string $secretKey): self
+    {
+        return new self($this->openemrVersion, $this->generatedAt, $this->files, $this->upgradeScripts, $this->source, true, ManifestSignature::sign($this->checksum(), $secretKey));
+    }
+
+    public function withSignedBy(string $keyName): self
+    {
+        return new self($this->openemrVersion, $this->generatedAt, $this->files, $this->upgradeScripts, $this->source, $this->verified, $this->signature, $keyName);
     }
 
     /**

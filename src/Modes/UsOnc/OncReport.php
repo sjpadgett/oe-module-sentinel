@@ -18,12 +18,13 @@ declare(strict_types=1);
 namespace OpenEMR\Modules\Sentinel\Modes\UsOnc;
 
 use OpenEMR\Modules\Sentinel\Domain\ModeId;
+use OpenEMR\Modules\Sentinel\Upgrade\ManifestException;
 use OpenEMR\Modules\Sentinel\Workflow\Finding;
 use OpenEMR\Modules\Sentinel\Workflow\FindingRepository;
 
 /**
  * @phpstan-type ReportRow array{f: Finding, onc: OncFindingData, tests: list<TestResult>, retest_done: bool}
- * @phpstan-type ReportData array{rows: list<ReportRow>, by_criterion: array<string, list<ReportRow>>, retests: list<ReportRow>, sed: list<ReportRow>, dsi: array{rules: list<string>, apps: list<string>}, qms: array{approvals: int, events: int, tests: int}, drift: ?array{modified: list<string>, missing: list<string>, added: list<string>}, has_manifest: bool, manifest_invalid: bool, chpl: string, certified_version: string}
+ * @phpstan-type ReportData array{rows: list<ReportRow>, by_criterion: array<string, list<ReportRow>>, retests: list<ReportRow>, sed: list<ReportRow>, dsi: array{rules: list<string>, apps: list<string>}, qms: array{approvals: int, events: int, tests: int}, drift: ?array{modified: list<string>, missing: list<string>, added: list<string>}, has_manifest: bool, manifest_invalid: bool, manifest_unsigned: bool, manifest_signed_by: string, chpl: string, certified_version: string}
  */
 final readonly class OncReport
 {
@@ -87,10 +88,15 @@ final readonly class OncReport
         $manifestInvalid = false;
         try {
             $manifest = $this->mode->manifest();
-        } catch (\OpenEMR\Modules\Sentinel\Upgrade\ManifestException) {
-            // Unreadable, or its checksum does not match: the build cannot be compared.
+        } catch (ManifestException) {
+            // Unreadable, or its checksum or signature does not match: the build cannot be compared.
             $manifest = null;
             $manifestInvalid = true;
+        }
+        $manifestUnsigned = $manifest !== null && $manifest->signedBy === null;
+        if ($manifestUnsigned) {
+            // Anyone can build an unsigned manifest from a modified copy, so it proves nothing.
+            $manifest = null;
         }
         return [
             'rows' => $rows,
@@ -102,6 +108,8 @@ final readonly class OncReport
             'drift' => $manifest === null ? null : $this->mode->drift($manifest),
             'has_manifest' => $manifest !== null,
             'manifest_invalid' => $manifestInvalid,
+            'manifest_unsigned' => $manifestUnsigned,
+            'manifest_signed_by' => $manifest->signedBy ?? '',
             'chpl' => CriteriaMap::CHPL_LISTING,
             'certified_version' => CriteriaMap::CERTIFIED_VERSION,
         ];

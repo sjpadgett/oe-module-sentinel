@@ -20,6 +20,7 @@ namespace OpenEMR\Modules\Sentinel\Command;
 
 use OpenEMR\Modules\Sentinel\Container;
 use OpenEMR\Modules\Sentinel\Upgrade\ManifestBuilder;
+use OpenEMR\Modules\Sentinel\Upgrade\ManifestSignature;
 use OpenEMR\Modules\Sentinel\Upgrade\ReleaseManifest;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -33,7 +34,8 @@ final class ManifestCommand extends Command
         $this->setName('sentinel:manifest')
             ->setDescription('Write a release manifest (core file fingerprints and upgrade script changes) from this install')
             ->addOption('output', 'o', InputOption::VALUE_REQUIRED, 'File to write; defaults to the site manifests folder')
-            ->addOption('source', null, InputOption::VALUE_REQUIRED, 'Where the code came from, recorded in the manifest', '');
+            ->addOption('source', null, InputOption::VALUE_REQUIRED, 'Where the code came from, recorded in the manifest', '')
+            ->addOption('sign-key', null, InputOption::VALUE_REQUIRED, 'Secret key file (from bin/manifest-key.php) to sign the manifest with; its .pub must be in the site keys folder for the site to trust it');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
@@ -41,6 +43,17 @@ final class ManifestCommand extends Command
         $c = Container::instance();
         $source = $input->getOption('source');
         $manifest = (new ManifestBuilder())->build($c->projectDir(), $c->clock()->now()->format(DATE_ATOM), is_string($source) ? $source : '');
+        $keyFile = $input->getOption('sign-key');
+        if (is_string($keyFile) && $keyFile !== '') {
+            $keyText = file_get_contents($keyFile);
+            if ($keyText === false) {
+                $output->writeln('<error>Could not read ' . $keyFile . '</error>');
+                return Command::FAILURE;
+            }
+            $secretKey = ManifestSignature::secretKey($keyText);
+            $manifest = $manifest->signedWith($secretKey);
+            sodium_memzero($secretKey);
+        }
         $target = $input->getOption('output');
         if (!is_string($target) || $target === '') {
             $dir = $c->manifestDirs()[0];
@@ -55,11 +68,12 @@ final class ManifestCommand extends Command
             return Command::FAILURE;
         }
         $output->writeln(sprintf(
-            'Wrote %d file fingerprints and %d upgrade scripts for OpenEMR %s to %s',
+            'Wrote %d file fingerprints and %d upgrade scripts for OpenEMR %s to %s (%s)',
             count($manifest->files),
             count($manifest->upgradeScripts),
             $manifest->openemrVersion,
             $target,
+            $manifest->signature === null ? 'unsigned: used for impact reports only, not the certified-build check' : 'signed by key ' . $manifest->signature->keyId,
         ));
         return Command::SUCCESS;
     }

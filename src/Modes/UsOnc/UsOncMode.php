@@ -28,6 +28,7 @@ use OpenEMR\Modules\Sentinel\Modes\Readiness\ReadinessCheck;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\CodeScanner;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\RowValue;
 use OpenEMR\Modules\Sentinel\Settings\SettingsRepository;
+use OpenEMR\Modules\Sentinel\Upgrade\ManifestStore;
 use OpenEMR\Modules\Sentinel\Upgrade\ReleaseManifest;
 use OpenEMR\Modules\Sentinel\Workflow\Finding;
 use OpenEMR\Modules\Sentinel\Workflow\FindingRepository;
@@ -50,15 +51,12 @@ final readonly class UsOncMode implements ModeInterface
         'SAFER-COMM' => 'Clinician Communication',
     ];
 
-    /**
-     * @param list<string> $manifestDirs folders searched, in order, for openemr-<version>.json
-     */
     public function __construct(
         private SettingsRepository $settings,
         private OEGlobalsBag $globals,
         private ClockInterface $clock,
         private string $openemrVersion,
-        private array $manifestDirs,
+        private ManifestStore $manifests,
         private CriteriaMap $map,
         private TestResultRepository $results,
     ) {
@@ -95,21 +93,13 @@ final readonly class UsOncMode implements ModeInterface
 
     /**
      * The release manifest for the installed version, if one has been provided.
+     * Its signedBy is set only when a trusted key signed it.
+     *
+     * @throws \OpenEMR\Modules\Sentinel\Upgrade\ManifestException when it cannot be read, or its checksum or signature is wrong
      */
     public function manifest(): ?ReleaseManifest
     {
-        foreach ($this->manifestDirs as $dir) {
-            $file = $dir . '/' . ReleaseManifest::fileName($this->openemrVersion);
-            if (!is_file($file)) {
-                continue;
-            }
-            $json = file_get_contents($file);
-            if ($json === false) {
-                continue;
-            }
-            return ReleaseManifest::fromJson($json);
-        }
-        return null;
+        return $this->manifests->load($this->openemrVersion);
     }
 
     /**
@@ -134,10 +124,16 @@ final readonly class UsOncMode implements ModeInterface
         $manifest = $this->manifest();
         if ($manifest === null) {
             return new CheckResult(CheckStatus::NotChecked, sprintf(
-                'No release manifest for OpenEMR %s. Put %s in %s (build it with "bin/console sentinel:manifest" on an unmodified copy of the release).%s',
+                'No release manifest for OpenEMR %s. Add the signed %s from the Sentinel release under Upgrades.%s',
                 $this->openemrVersion,
                 ReleaseManifest::fileName($this->openemrVersion),
-                $this->manifestDirs[0] ?? 'the manifests folder',
+                $versionNote,
+            ));
+        }
+        if ($manifest->signedBy === null) {
+            return new CheckResult(CheckStatus::NotChecked, sprintf(
+                'The release manifest for OpenEMR %s is not signed by a key this site trusts, so it cannot show the build is unmodified. Use the signed manifest from the Sentinel release.%s',
+                $this->openemrVersion,
                 $versionNote,
             ));
         }
@@ -147,7 +143,7 @@ final readonly class UsOncMode implements ModeInterface
         }
         $changed = [...$diff['modified'], ...$diff['missing'], ...$diff['added']];
         if ($changed === []) {
-            return new CheckResult($versionNote === '' ? CheckStatus::Met : CheckStatus::Partial, sprintf('All %d files match the release manifest.', count($manifest->files)) . $versionNote);
+            return new CheckResult($versionNote === '' ? CheckStatus::Met : CheckStatus::Partial, sprintf('All %d files match the release manifest signed by "%s".', count($manifest->files), $manifest->signedBy) . $versionNote);
         }
         $criteria = [];
         foreach ($changed as $path) {

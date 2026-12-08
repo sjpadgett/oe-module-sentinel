@@ -39,13 +39,15 @@
 
 <h2>1. {{ "Certified build"|xlt }}</h2>
 {% if manifest_invalid %}
-    <p class="gap">{{ "The release manifest for this version is not valid (it cannot be read, or its checksum does not match its content), so the build could not be compared with the certified release."|xlt }}</p>
+    <p class="gap">{{ "The release manifest for this version is not valid (it cannot be read, or its checksum or signature does not match its content), so the build could not be compared with the certified release."|xlt }}</p>
+{% elseif manifest_unsigned %}
+    <p class="gap">{{ "The release manifest for this version is not signed by a key this site trusts, so the build could not be compared with the certified release."|xlt }}</p>
 {% elseif not has_manifest %}
     <p class="muted">{{ "No release manifest for this version, so the build could not be compared with the certified release."|xlt }}</p>
 {% elseif drift is null %}
     <p class="muted">{{ "No scan has recorded file fingerprints yet."|xlt }}</p>
 {% elseif drift.modified|length + drift.missing|length + drift.added|length == 0 %}
-    <p class="ok">{{ "Installed core files match the release manifest."|xlt }}</p>
+    <p class="ok">{{ "Installed core files match the release manifest signed by"|xlt }} {{ manifest_signed_by|text }}.</p>
 {% else %}
     <p class="gap">{{ "Modified build"|xlt }}: {{ drift.modified|length|text }} {{ "changed"|xlt }}, {{ drift.missing|length|text }} {{ "missing"|xlt }}, {{ drift.added|length|text }} {{ "added"|xlt }}.</p>
     <table><tr><th>{{ "Changed or missing file"|xlt }}</th></tr>
