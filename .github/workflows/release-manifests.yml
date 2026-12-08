@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       tags:
-        description: OpenEMR release tags, separated by spaces
+        description: OpenEMR release tags or rel-NNN release branches, separated by spaces
         required: true
         default: v8_1_0 v8_2_0 v8_3_0 v8_4_0 v8_4_1 v8_5_0
   release:
@@ -55,8 +55,11 @@ jobs:
           tags="${TAGS:-$DEFAULT_TAGS}"
           mkdir -p dist
           for tag in $tags; do
-            if ! [[ "$tag" =~ ^v[0-9]+(_[0-9]+)+$ ]]; then
-              echo "::error::Not an OpenEMR release tag: $tag"
+            # A release branch (rel-860) builds a candidate manifest; its version
+            # carries the branch's v_tag (8.6.0-dev), so it never stands in for
+            # the final release in the certified-build check.
+            if ! [[ "$tag" =~ ^(v[0-9]+(_[0-9]+)+|rel-[0-9]+)$ ]]; then
+              echo "::error::Not an OpenEMR release tag or release branch: $tag"
               exit 1
             fi
             git clone --quiet --depth 1 --branch "$tag" https://github.com/openemr/openemr.git "src-$tag"
