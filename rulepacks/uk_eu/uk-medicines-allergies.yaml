@@ -4,7 +4,7 @@
 # any rule in it raises findings, and must approve it again after any edit.
 pack:
   name: uk-medicines-allergies
-  version: 1
+  version: 2
   mode: uk_eu
   title: Medicines and allergies (UK & EU starter pack)
 
@@ -40,6 +40,16 @@ rules:
     suggest:
       severity: considerable
       hazard: "A dosing frequency reads or is sent differently, so a medicine could be given too often or too rarely."
+
+  - id: MED-FORM
+    version: 1
+    hazard_area: medicines
+    title: Medication dose form list changed
+    watch: { source: list, targets: [drug_form] }
+    fields: [title, codes, notes, mapping, activity]
+    suggest:
+      severity: considerable
+      hazard: "A dose form is shown or coded differently (for example a tablet coded as a suspension), so the wrong formulation is dispensed or sent."
 
   - id: MED-CODE
     version: 1

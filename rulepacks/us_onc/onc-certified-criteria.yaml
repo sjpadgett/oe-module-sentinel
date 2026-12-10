@@ -8,7 +8,7 @@
 # File rules with no criteria take them from the module's criteria map.
 pack:
   name: onc-certified-criteria
-  version: 1
+  version: 2
   mode: us_onc
   title: Certified criteria change control (US ONC starter pack)
 
@@ -169,6 +169,18 @@ rules:
       hazard: "Some access to patient records, such as emergency access or API calls, stops being recorded."
     modes:
       us_onc: { criteria: ["(d)(2)", "(d)(3)", "(d)(10)"], test_tool: manual, obligation: "Confirm the audit log still records the required events." }
+
+  - id: ONC-AUTH-SETTINGS
+    version: 1
+    hazard_area: privacy_security
+    title: Sign-in, password or automatic log-off setting changed
+    watch: { source: global, targets: [timeout, secure_password, password_expiration_days, password_max_failed_logins, password_history] }
+    when: [modified]
+    suggest:
+      severity: significant
+      hazard: "An unattended session stays open longer, or passwords are easier to guess, so someone else reads or changes a patient's record."
+    modes:
+      us_onc: { criteria: ["(d)(1)", "(d)(5)"], test_tool: manual, obligation: "Confirm authentication and automatic log-off still match the certified configuration; record why the setting changed." }
 
   - id: ONC-API-SETTINGS
     version: 1

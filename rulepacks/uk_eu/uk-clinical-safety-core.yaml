@@ -5,7 +5,7 @@
 # any rule in it raises findings, and must approve it again after any edit.
 pack:
   name: uk-clinical-safety-core
-  version: 1
+  version: 2
   mode: uk_eu
   title: Results, decision support, exchange and identity (UK & EU starter pack)
 
@@ -52,6 +52,15 @@ rules:
     suggest:
       severity: major
       hazard: "Clinical reminders and alerts stop for every patient without anyone being told."
+
+  - id: CDS-DISPLAY
+    version: 1
+    hazard_area: decision_support
+    title: Reminder display switched off
+    watch: { source: global, targets: [enable_cdr_crw, enable_cdr_crp, enable_cdr_new_crp, enable_cdr_prw], to_value: "0" }
+    suggest:
+      severity: significant
+      hazard: "Rules still run but their reminders are no longer shown on the patient summary, so a due screening or overdue monitoring is missed."
 
   - id: CDS-RULE
     version: 1
