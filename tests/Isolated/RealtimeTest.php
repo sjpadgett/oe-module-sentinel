@@ -19,6 +19,8 @@ use OpenEMR\Modules\Sentinel\Domain\Severity;
 use OpenEMR\Modules\Sentinel\Integration\TaskBridge;
 use OpenEMR\Modules\Sentinel\Realtime\SaveEventListener;
 use OpenEMR\Modules\Sentinel\Realtime\SaveTarget;
+use OpenEMR\Modules\Sentinel\Scan\Scanner\GlobalsScanner;
+use OpenEMR\Modules\Sentinel\Scan\WatchList;
 use OpenEMR\Modules\Sentinel\Tests\Fixtures\TaskList\NewTask;
 use OpenEMR\Modules\Sentinel\Tests\Fixtures\TaskList\TaskPriority;
 use OpenEMR\Modules\Sentinel\Tests\Fixtures\TaskList\TaskRequestedEvent;
@@ -92,7 +94,7 @@ final class RealtimeTest extends TestCase
         $this->endRequest();
         self::assertCount(1, $this->flushed);
         $targets = $this->flushed[0];
-        self::assertSame(['list:drug_route', 'global', 'layout:DEM', 'clinical_rule'], array_map(static fn (SaveTarget $t): string => $t->scope, $targets));
+        self::assertSame(['list:drug_route', 'global:enable_auditlog', 'layout:DEM', 'clinical_rule'], array_map(static fn (SaveTarget $t): string => $t->scope, $targets));
         self::assertSame(['drug_route/6', 'drug_route/9'], $targets[0]->keys);
         self::assertSame(7, $targets[0]->actorUserId);
         self::assertSame(['enable_auditlog'], $targets[1]->keys);
@@ -114,6 +116,33 @@ final class RealtimeTest extends TestCase
         });
         $this->endRequest();
         self::assertSame([], $this->flushed);
+    }
+
+    /**
+     * Each global is its own scope, so a setting that stops being watched (a rule
+     * pack not yet approved, or a mode turned off) is not scanned as removed.
+     */
+    public function testEachGlobalIsItsOwnScope(): void
+    {
+        $scanner = new GlobalsScanner();
+        self::assertSame(
+            ['global:enable_allergy_check', 'global:enable_cdr'],
+            $scanner->scopes(new WatchList([], ['enable_allergy_check', 'enable_cdr'])),
+        );
+        self::assertSame([], $scanner->scopes(new WatchList()));
+
+        $listener = $this->listener();
+        $listener->onGlobalsSaved(new class {
+            /** @var array<string, array{old: string, new: string}> */
+            public array $changes = ['enable_cdr' => ['old' => '1', 'new' => '0'], 'timeout' => ['old' => '7200', 'new' => '900']];
+            public int $userId = 4;
+        });
+        $this->endRequest();
+        $targets = $this->flushed[0];
+        self::assertSame(['global:enable_cdr', 'global:timeout'], array_map(static fn (SaveTarget $t): string => $t->scope, $targets));
+        self::assertSame(['enable_cdr'], $targets[0]->keys);
+        self::assertSame(['timeout'], $targets[1]->keys);
+        self::assertSame(4, $targets[1]->actorUserId);
     }
 
     public function testSaveTargetCoversOnlyTheChangedItems(): void

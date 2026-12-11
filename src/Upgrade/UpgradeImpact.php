@@ -177,7 +177,7 @@ final readonly class UpgradeImpact
             case 'globals':
                 foreach ($touch->key('gl_name') as $name) {
                     $value = $touch->values['gl_value'] ?? null;
-                    $out[] = new Change(SourceType::GlobalSetting, GlobalsScanner::SCOPE, $name, $touch->kind, ['value'], null, $value === null ? null : ['value' => $value]);
+                    $out[] = new Change(SourceType::GlobalSetting, GlobalsScanner::scope($name), $name, $touch->kind, ['value'], null, $value === null ? null : ['value' => $value]);
                 }
                 break;
             case 'clinical_rules':

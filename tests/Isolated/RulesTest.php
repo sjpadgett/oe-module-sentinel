@@ -106,8 +106,8 @@ final class RulesTest extends TestCase
     public function testGlobalRuleWithTargetValue(): void
     {
         $alg = self::rule('ALG-CHECK-OFF');
-        $off = new Change(SourceType::GlobalSetting, 'global', 'enable_allergy_check', ChangeKind::Modified, ['value'], ['value' => '1'], ['value' => '0']);
-        $on = new Change(SourceType::GlobalSetting, 'global', 'enable_allergy_check', ChangeKind::Modified, ['value'], ['value' => '0'], ['value' => '1']);
+        $off = new Change(SourceType::GlobalSetting, 'global:enable_allergy_check', 'enable_allergy_check', ChangeKind::Modified, ['value'], ['value' => '1'], ['value' => '0']);
+        $on = new Change(SourceType::GlobalSetting, 'global:enable_allergy_check', 'enable_allergy_check', ChangeKind::Modified, ['value'], ['value' => '0'], ['value' => '1']);
         self::assertTrue(RuleMatcher::matches($alg, $off));
         self::assertFalse(RuleMatcher::matches($alg, $on));
     }

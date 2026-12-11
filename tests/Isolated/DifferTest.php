@@ -65,8 +65,8 @@ final class DifferTest extends TestCase
 
     public function testContentHashIgnoresKeyOrder(): void
     {
-        $a = SnapshotItem::fromContent(SourceType::GlobalSetting, 'global', 'x', ['a' => '1', 'b' => '2']);
-        $b = SnapshotItem::fromContent(SourceType::GlobalSetting, 'global', 'x', ['b' => '2', 'a' => '1']);
+        $a = SnapshotItem::fromContent(SourceType::GlobalSetting, 'global:x', 'x', ['a' => '1', 'b' => '2']);
+        $b = SnapshotItem::fromContent(SourceType::GlobalSetting, 'global:x', 'x', ['b' => '2', 'a' => '1']);
         self::assertSame($a->hash, $b->hash);
     }
 

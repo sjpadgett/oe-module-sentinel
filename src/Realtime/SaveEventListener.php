@@ -96,8 +96,11 @@ final class SaveEventListener
         if (!is_array($changes) || $changes === []) {
             return;
         }
-        $names = array_map(strval(...), array_keys($changes));
-        $this->add(new SaveTarget(GlobalsScanner::SCOPE, $names, self::userId($event)));
+        $userId = self::userId($event);
+        foreach (array_keys($changes) as $name) {
+            $name = (string) $name;
+            $this->add(new SaveTarget(GlobalsScanner::scope($name), [$name], $userId));
+        }
     }
 
     public function onLayoutSaved(object $event): void

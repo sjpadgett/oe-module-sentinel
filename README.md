@@ -20,7 +20,7 @@ whether a change is safe or still conformant. It does not by itself make an
 organisation compliant with DCB0129, DCB0160 or the ONC Health IT Certification
 Program. CHPL is authoritative for the certified criteria.
 
-Status: **0.4.0, phases 1–5** (the base engine, the UK & EU mode, the US ONC
+Status: **0.4.1, phases 1–5** (the base engine, the UK & EU mode, the US ONC
 mode, pre-upgrade impact, and immediate detection with the clinical task list).
 
 ## How a change flows
@@ -59,7 +59,7 @@ It compares the result with the previous scan.
 |---|---|---|
 | Code files | `files` | `src/`, `library/`, `interface/`, `templates/`, `sql/`, `portal/`, `ccdaservice/` … (other modules excluded) |
 | Pick lists | `list:<id>` | `drug_route`, `drug_units`, `reaction`, `severity_ccda` |
-| Global settings | `global` | `enable_allergy_check`, `enable_cdr`, `units_of_measurement` |
+| Global settings | `global:<name>` | `enable_allergy_check`, `enable_cdr`, `units_of_measurement` |
 | Layouts | `layout:<form>` | `DEM` |
 | Clinical decision rules | `clinical_rules` | flags, targets, actions |
 | Terminology | `terminology` | revisions in `standardized_tables_track` |
@@ -88,7 +88,8 @@ rule in an **approved** rule pack.
    and use **Upgrade** in Manage Modules. That runs the
    `X_Y_Z-to-A_B_C_upgrade.sql` scripts: 0.2.0 adds per-mode finding data and
    the re-test table, and 0.3.0 adds the pre-upgrade finding columns. 0.4.0
-   needs no database change.
+   needs no database change, and 0.4.1 gives each global setting its own state
+   scope.
 2. **Open it** from **Admin → Clinical Safety Sentinel**.
 3. **Settings.** Tick the modes you need. Choose the Clinical Safety Officer and
    their registration number. Adjust the decision deadlines if your clinical risk
