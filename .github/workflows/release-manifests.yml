@@ -19,7 +19,7 @@ on:
       tags:
         description: OpenEMR release tags or rel-NNN release branches, separated by spaces
         required: true
-        default: v8_1_0 v8_2_0 v8_3_0 v8_4_0 v8_4_1 v8_5_0
+        default: v8_1_0 v8_2_0 v8_3_0 v8_4_0 v8_4_1 v8_5_0 v8_6_0
   release:
     types: [published]
 
@@ -32,7 +32,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      DEFAULT_TAGS: v8_1_0 v8_2_0 v8_3_0 v8_4_0 v8_4_1 v8_5_0
+      DEFAULT_TAGS: v8_1_0 v8_2_0 v8_3_0 v8_4_0 v8_4_1 v8_5_0 v8_6_0
     steps:
       - uses: actions/checkout@v4
 
