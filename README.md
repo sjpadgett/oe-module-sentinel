@@ -105,6 +105,26 @@ rule in an **approved** rule pack.
 6. **First scan.** On **Scans**, press **Scan now**. This records the starting
    point. After that, scans run hourly on their own.
 
+### Uninstall or reset
+
+Reset removes everything Sentinel created: every `mod_sentinel_` table (the
+hazard log, findings, attestations and signed reports with them), the
+`sentinel` permissions and any group grants of them, and the scheduled scan.
+**It cannot be undone.** Export the hazard log first if you need to keep it.
+
+In **Modules → Manage Modules**:
+
+1. **Disable** Sentinel.
+2. **Unregister** it (the bin icon). This alone keeps all data.
+3. **Register** it again. The Reset icon now appears next to it.
+4. **Reset** it and confirm. Sentinel refuses while it is enabled.
+5. To start again, **Install** and **Enable** it as in Getting started.
+
+Files under `sites/<site>/documents/sentinel/` (trusted keys, local packs,
+release manifests) are left in place; delete that folder by hand if you want
+them gone. To remove the module entirely, also delete its folder from
+`interface/modules/custom_modules/`.
+
 ## Try it in ten minutes
 
 1. In **Settings**, turn on the mode you want to try. Approve its pack under
@@ -131,17 +151,20 @@ changed afterwards. That change shows up as a finding too.
 
 Rule packs are YAML files. A pack only raises findings while its mode is enabled.
 
-- `rulepacks/uk_eu/uk-medicines-allergies.yaml` covers routes, units,
-  frequencies, prescribing code, the allergy check switch, the reaction,
-  severity, outcome and allergen lists, and allergy code.
-- `rulepacks/uk_eu/uk-clinical-safety-core.yaml` covers result units and flags,
-  vitals, decision support, immunisations, C-CDA and FHIR, demographics, and
-  terminology.
-- `rulepacks/us_onc/onc-certified-criteria.yaml` (22 rules) covers C-CDA,
+- `rulepacks/uk_eu/uk-medicines-allergies.yaml` (12 rules) covers routes,
+  units, frequencies, dose forms, prescribing code, the allergy and drug-drug
+  interaction check switches, the reaction, severity, outcome and allergen
+  lists, and allergy code.
+- `rulepacks/uk_eu/uk-clinical-safety-core.yaml` (16 rules) covers result units
+  and flags, vitals, lab order and result code, decision support, immunisations,
+  C-CDA and FHIR, demographics, the date and time display format, duplicate
+  patient scoring and merge, and terminology.
+- `rulepacks/us_onc/onc-certified-criteria.yaml` (26 rules) covers C-CDA,
   FHIR/SMART, CQM, decision support, order entry, demographics, implantable
-  devices, Direct, security code, the schema (EHI export), the portal, audit and
-  API settings, clinical rules, DSI source attributes, SMART app registrations,
-  route and USCDI demographic lists, the DEM layout, and terminology.
+  devices, Direct, security code, the schema (EHI export), the portal, audit,
+  sign-in and API settings, the C-CDA, Direct and portal switches, clinical
+  rules, DSI source attributes, SMART app registrations, route and USCDI
+  demographic lists, the DEM layout, and terminology.
 
 These packs are **drafts for clinical review**.
 

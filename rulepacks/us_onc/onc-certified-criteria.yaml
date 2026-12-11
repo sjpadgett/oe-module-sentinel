@@ -8,7 +8,7 @@
 # File rules with no criteria take them from the module's criteria map.
 pack:
   name: onc-certified-criteria
-  version: 2
+  version: 3
   mode: us_onc
   title: Certified criteria change control (US ONC starter pack)
 
@@ -66,12 +66,12 @@ rules:
       us_onc: { criteria: ["(b)(11)"], test_tool: manual, sed_review: true, obligation: "Check that alerts fire as expected and source attributes are shown and editable; review the SED evidence." }
 
   - id: ONC-CPOE-CODE
-    version: 1
+    version: 2
     hazard_area: medicines
     title: Medication or lab order entry code changed
     watch:
       source: file
-      targets: [interface/forms/procedure_order/, interface/drugs/, src/Services/PrescriptionService.php, src/Services/DrugService.php]
+      targets: [interface/forms/procedure_order/, interface/drugs/, controllers/C_Prescription.class.php, library/classes/Prescription.class.php, src/Services/PrescriptionService.php, src/Services/DrugService.php]
     suggest:
       severity: considerable
       hazard: "An order is recorded or sent differently from what the clinician entered."
@@ -171,10 +171,10 @@ rules:
       us_onc: { criteria: ["(d)(2)", "(d)(3)", "(d)(10)"], test_tool: manual, obligation: "Confirm the audit log still records the required events." }
 
   - id: ONC-AUTH-SETTINGS
-    version: 1
+    version: 2
     hazard_area: privacy_security
     title: Sign-in, password or automatic log-off setting changed
-    watch: { source: global, targets: [timeout, secure_password, password_expiration_days, password_max_failed_logins, password_history] }
+    watch: { source: global, targets: [timeout, secure_password, gbl_minimum_password_length, password_expiration_days, password_max_failed_logins, password_history] }
     when: [modified]
     suggest:
       severity: significant
@@ -192,6 +192,40 @@ rules:
       hazard: "Patients or apps lose access to data they are entitled to, or new apps gain access without review."
     modes:
       us_onc: { criteria: ["(g)(7)", "(g)(9)", "(g)(10)"], test_tool: inferno, obligation: "Confirm the standardized API is available as certified and app approval works as documented." }
+
+  - id: ONC-CCDA-SETTING
+    version: 1
+    hazard_area: transitions_of_care
+    title: C-CDA document setting changed
+    watch: { source: global, targets: [ccda_alt_service_enable] }
+    when: [modified]
+    suggest:
+      severity: significant
+      hazard: "Care summaries can no longer be created or received in care coordination, so a referral goes without the patient's medicines, problems and allergies."
+    modes:
+      us_onc: { criteria: ["(b)(1)"], test_tool: schematron, obligation: "Confirm a C-CDA can still be created, sent and received in care coordination; record why the setting changed." }
+
+  - id: ONC-DIRECT-OFF
+    version: 1
+    hazard_area: transitions_of_care
+    title: Direct messaging switched off
+    watch: { source: global, targets: [phimail_enable], to_value: "0" }
+    suggest:
+      severity: significant
+      hazard: "Care summaries are no longer sent or received by Direct, so the receiving clinician never gets them."
+    modes:
+      us_onc: { criteria: ["(h)(1)", "(b)(1)"], test_tool: manual, obligation: "Turn Direct messaging back on, or record how care summaries are exchanged instead." }
+
+  - id: ONC-PORTAL-OFF
+    version: 1
+    hazard_area: patient_portal
+    title: Patient portal switched off
+    watch: { source: global, targets: [portal_onsite_two_enable], to_value: "0" }
+    suggest:
+      severity: minor
+      hazard: "Patients can no longer send health information or documents to their clinician through the portal."
+    modes:
+      us_onc: { criteria: ["(e)(3)"], test_tool: manual, obligation: "Turn the portal back on, or record how patient health information is captured instead." }
 
   - id: ONC-CDR-OFF
     version: 1

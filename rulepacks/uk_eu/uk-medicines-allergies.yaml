@@ -4,7 +4,7 @@
 # any rule in it raises findings, and must approve it again after any edit.
 pack:
   name: uk-medicines-allergies
-  version: 2
+  version: 3
   mode: uk_eu
   title: Medicines and allergies (UK & EU starter pack)
 
@@ -52,13 +52,15 @@ rules:
       hazard: "A dose form is shown or coded differently (for example a tablet coded as a suspension), so the wrong formulation is dispensed or sent."
 
   - id: MED-CODE
-    version: 1
+    version: 2
     hazard_area: medicines
     title: Prescribing or dispensing code changed
     watch:
       source: file
       targets:
         - interface/drugs/
+        - controllers/C_Prescription.class.php
+        - library/classes/Prescription.class.php
         - src/Services/PrescriptionService.php
         - src/Services/DrugService.php
         - src/Services/MedicationPatientIssueService.php
@@ -74,6 +76,15 @@ rules:
     suggest:
       severity: major
       hazard: "No warning when prescribing a medicine the patient is recorded as allergic to."
+
+  - id: MED-INTERACT-OFF
+    version: 1
+    hazard_area: medicines
+    title: Drug-drug interaction check switched off
+    watch: { source: global, targets: [rx_show_drug_drug], to_value: "0" }
+    suggest:
+      severity: major
+      hazard: "No warning when a new prescription interacts with a medicine the patient already takes."
 
   - id: ALG-REACTION
     version: 1

@@ -5,7 +5,7 @@
 # any rule in it raises findings, and must approve it again after any edit.
 pack:
   name: uk-clinical-safety-core
-  version: 2
+  version: 3
   mode: uk_eu
   title: Results, decision support, exchange and identity (UK & EU starter pack)
 
@@ -43,6 +43,21 @@ rules:
     suggest:
       severity: considerable
       hazard: "A change to vitals code alters how measurements are stored, converted or shown."
+
+  - id: RES-ORDER-CODE
+    version: 1
+    hazard_area: results_vitals
+    title: Lab order or result handling code changed
+    watch:
+      source: file
+      targets:
+        - interface/orders/receive_hl7_results.inc.php
+        - interface/orders/gen_hl7_order.inc.php
+        - interface/orders/single_order_results.inc.php
+        - interface/orders/orders_results.php
+    suggest:
+      severity: considerable
+      hazard: "A result is filed against the wrong patient or order, loses its abnormal flag, or an order reaches the lab with wrong details."
 
   - id: CDS-OFF
     version: 1
@@ -133,6 +148,25 @@ rules:
     suggest:
       severity: significant
       hazard: "A demographics field becomes optional, hidden or linked to a different list, so identity data is lost or recorded inconsistently."
+
+  - id: ID-DATE-FORMAT
+    version: 1
+    hazard_area: patient_identity
+    title: Date or time display format changed
+    watch: { source: global, targets: [date_display_format, time_display_format] }
+    when: [modified]
+    suggest:
+      severity: significant
+      hazard: "Dates are shown in a different order (for example 03/04 read as 3 April instead of 4 March), so a date of birth, dose date or result date is misread."
+
+  - id: ID-MATCH-CODE
+    version: 1
+    hazard_area: patient_identity
+    title: Duplicate patient scoring or merge code changed
+    watch: { source: file, targets: [library/dupscore.inc.php, interface/patient_file/manage_dup_patients.php, interface/patient_file/merge_patients.php] }
+    suggest:
+      severity: significant
+      hazard: "Two different patients are merged, or a duplicate record is missed, so one patient's history is split or mixed with another's."
 
   - id: TERM-REVISION
     version: 1
