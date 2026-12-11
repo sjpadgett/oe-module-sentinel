@@ -78,6 +78,27 @@ final class UsOncTest extends TestCase
         self::assertFalse(CriteriaMap::touchesSed(['(g)(10)']));
     }
 
+    /**
+     * The certified-build check names criteria from the map alone, so every
+     * path an ONC file rule watches must be in it too.
+     */
+    public function testCriteriaMapCoversEveryWatchedFile(): void
+    {
+        $map = new CriteriaMap();
+        $unmapped = [];
+        foreach (self::pack()->rules as $rule) {
+            if ($rule->source !== SourceType::File) {
+                continue;
+            }
+            foreach ($rule->targets as $target) {
+                if ($map->criteriaFor($target) === []) {
+                    $unmapped[] = $rule->id . ' ' . $target;
+                }
+            }
+        }
+        self::assertSame([], $unmapped);
+    }
+
     public function testRuleAnnotationUsesTheRuleBlockThenTheMap(): void
     {
         $route = OncFindingData::fromRule(self::rule('ONC-ROUTE'), self::changeFor(self::rule('ONC-ROUTE')), 2026, new CriteriaMap());

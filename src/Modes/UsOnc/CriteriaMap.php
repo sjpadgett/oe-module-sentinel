@@ -63,7 +63,7 @@ final class CriteriaMap
         ],
         [
             'area' => 'Order entry',
-            'prefixes' => ['interface/forms/procedure_order/', 'interface/drugs/', 'src/Services/PrescriptionService.php', 'src/Services/DrugService.php'],
+            'prefixes' => ['interface/forms/procedure_order/', 'interface/drugs/', 'controllers/C_Prescription.class.php', 'library/classes/Prescription.class.php', 'src/Services/PrescriptionService.php', 'src/Services/DrugService.php'],
             'criteria' => ['(a)(1)', '(a)(2)'],
             'obligation' => 'Run the CPOE test procedure for medications and labs; review the SED evidence.',
             'tool' => TestTool::Manual,
