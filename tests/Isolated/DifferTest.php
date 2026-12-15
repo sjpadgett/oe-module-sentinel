@@ -79,6 +79,20 @@ final class DifferTest extends TestCase
         self::assertSame(['filters'], $differ->diff($nullBefore, $same)[0]->changedFields);
     }
 
+    public function testAnOffSettingSavedAgainIsNotAChange(): void
+    {
+        $setting = static fn (string $value): SnapshotItem => SnapshotItem::fromContent(SourceType::GlobalSetting, 'global:rest_api', 'rest_api', ['value' => $value]);
+        $differ = new Differ();
+        foreach ([['0', ''], ['', '0']] as [$old, $new]) {
+            $before = ['rest_api' => self::entry($setting($old))];
+            self::assertSame([], $differ->diff($before, ['rest_api' => $setting($new)]));
+            self::assertSame([], $differ->widened($before, ['rest_api' => $setting($new)]));
+        }
+        foreach ([['0', '1'], ['1', ''], ['', '1']] as [$old, $new]) {
+            self::assertCount(1, $differ->diff(['rest_api' => self::entry($setting($old))], ['rest_api' => $setting($new)]));
+        }
+    }
+
     public function testContentHashIgnoresKeyOrder(): void
     {
         $a = SnapshotItem::fromContent(SourceType::GlobalSetting, 'global:x', 'x', ['a' => '1', 'b' => '2']);

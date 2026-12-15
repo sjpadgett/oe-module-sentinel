@@ -63,9 +63,10 @@ final readonly class ExistingConditions
      *
      * @param list<RulePack> $packs
      * @param array{modified: list<string>, missing: list<string>, added: list<string>} $drift
+     * @param \Closure(Rule, string): list<string> $filed paths a fallback rule's change findings for a group already cover
      * @return list<array{pack: RulePack, rule: Rule, change: Change}>
      */
-    public function assessFiles(array $packs, array $drift, string $release): array
+    public function assessFiles(array $packs, array $drift, string $release, \Closure $filed): array
     {
         $out = [];
         $groups = [];
@@ -77,7 +78,7 @@ final readonly class ExistingConditions
                     if ($hit['rule']->fallback) {
                         $id = $hit['pack']->name . "\n" . $hit['rule']->id . "\n" . $hit['rule']->findingKey($probe);
                         $groups[$id] ??= [...$hit, 'key' => $hit['rule']->findingKey($probe), 'files' => []];
-                        $groups[$id]['files'][] = $path . ' (' . $difference . ')';
+                        $groups[$id]['files'][$path] = $path . ' (' . $difference . ')';
                         continue;
                     }
                     $out[] = [...$hit, 'change' => self::existing(SourceType::File, CodeScanner::SCOPE, $path, [
@@ -88,11 +89,15 @@ final readonly class ExistingConditions
             }
         }
         foreach ($groups as $group) {
+            $files = array_diff_key($group['files'], array_flip($filed($group['rule'], $group['key'])));
+            if ($files === []) {
+                continue;
+            }
             $out[] = ['pack' => $group['pack'], 'rule' => $group['rule'], 'change' => self::existing(
                 SourceType::File,
                 CodeScanner::SCOPE,
                 self::GROUP_PREFIX . $group['key'],
-                ['files' => implode("\n", $group['files']), 'compared_with' => $release],
+                ['files' => implode("\n", $files), 'compared_with' => $release],
             )];
         }
         return $out;

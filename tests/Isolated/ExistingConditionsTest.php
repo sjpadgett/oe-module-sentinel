@@ -129,17 +129,25 @@ final class ExistingConditionsTest extends TestCase
 
     public function testLocallyChangedCodeIsFound(): void
     {
-        $hits = (new ExistingConditions(new RuleMatcher()))->assessFiles(self::ukPacks(), [
+        $drift = [
             'modified' => ['src/Services/VitalsService.php', 'src/Services/UserService.php'],
             'missing' => ['src/Services/GroupService.php'],
             'added' => ['src/Billing/Local.php'],
-        ], 'OpenEMR 8.6.0 release');
+        ];
+        $conditions = new ExistingConditions(new RuleMatcher());
+        $hits = $conditions->assessFiles(self::ukPacks(), $drift, 'OpenEMR 8.6.0 release', static fn (Rule $rule, string $key): array => []);
         self::assertSame(
             ['src/Services/VitalsService.php', 'existing:src/Services/'],
             array_map(static fn (array $h): string => $h['change']->key, $hits),
         );
         self::assertSame("src/Services/UserService.php (modified)\nsrc/Services/GroupService.php (missing)", $hits[1]['change']->after['files'] ?? null);
         self::assertSame('existing:src/Services/', $hits[1]['rule']->findingKey($hits[1]['change']));
+
+        // A file already reported as a change is not reported again as already installed.
+        $filed = static fn (string ...$paths): \Closure => static fn (Rule $rule, string $key): array => $key === 'src/Services/' ? array_values($paths) : [];
+        $hits = $conditions->assessFiles(self::ukPacks(), $drift, 'r', $filed('src/Services/UserService.php'));
+        self::assertSame('src/Services/GroupService.php (missing)', $hits[1]['change']->after['files'] ?? null);
+        self::assertCount(1, $conditions->assessFiles(self::ukPacks(), $drift, 'r', $filed('src/Services/UserService.php', 'src/Services/GroupService.php')));
     }
 
     public function testModuleRuleNeedsAnEnabledModule(): void

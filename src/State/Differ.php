@@ -15,6 +15,7 @@ declare(strict_types=1);
 namespace OpenEMR\Modules\Sentinel\State;
 
 use OpenEMR\Modules\Sentinel\Domain\ChangeKind;
+use OpenEMR\Modules\Sentinel\Domain\SourceType;
 use OpenEMR\Modules\Sentinel\Scan\SnapshotItem;
 
 final class Differ
@@ -42,7 +43,7 @@ final class Differ
                 );
                 continue;
             }
-            if ($old->hash === $item->hash) {
+            if ($old->hash === $item->hash || self::bothOff($old, $item)) {
                 continue;
             }
             $fields = self::changedFields($old->content, $item->content);
@@ -92,11 +93,26 @@ final class Differ
         $out = [];
         foreach ($after as $key => $item) {
             $old = $before[$key] ?? null;
-            if ($old !== null && $old->hash !== $item->hash && self::changedFields($old->content, $item->content) === []) {
+            if ($old !== null && $old->hash !== $item->hash && !self::bothOff($old, $item) && self::changedFields($old->content, $item->content) === []) {
                 $out[] = $item;
             }
         }
         return $out;
+    }
+
+    /**
+     * Whether a global setting was off and still is.
+     *
+     * OpenEMR installs an off setting as "0", and the Globals screen saves every
+     * unticked setting on it as an empty string. The stored value is kept, so
+     * the state fingerprint a signed report records does not move either.
+     */
+    private static function bothOff(StateEntry $old, SnapshotItem $item): bool
+    {
+        $off = ['', '0'];
+        return $item->source === SourceType::GlobalSetting
+            && in_array($old->content['value'] ?? null, $off, true)
+            && in_array($item->content['value'] ?? null, $off, true);
     }
 
     /**

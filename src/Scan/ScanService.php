@@ -215,7 +215,7 @@ final readonly class ScanService
         $hits = $this->existing->assess($packs, $current);
         $drift = $packs === [] ? null : $this->releaseDrift($current[CodeScanner::SCOPE] ?? []);
         if ($drift !== null) {
-            $hits = [...$hits, ...$this->existing->assessFiles($packs, $drift, 'OpenEMR ' . $this->openemrVersion . ' release')];
+            $hits = [...$hits, ...$this->existing->assessFiles($packs, $drift, 'OpenEMR ' . $this->openemrVersion . ' release', $this->findings->filedItems(...))];
         }
         $changeIds = [];
         foreach ($hits as ['pack' => $pack, 'rule' => $rule, 'change' => $change]) {

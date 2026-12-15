@@ -84,6 +84,29 @@ final class FindingRepository
         return $rows === [] ? null : self::hydrate($rows[0]);
     }
 
+    /**
+     * Items named in the history of the findings for a rule and key. A rule that
+     * groups items files several under one key.
+     *
+     * @return list<string>
+     */
+    public function filedItems(string $ruleId, SourceType $source, string $itemKey): array
+    {
+        $out = [];
+        foreach (RowValue::rows(QueryUtils::fetchRecords(
+            'SELECT e.`payload_json` FROM `mod_sentinel_finding_event` AS e INNER JOIN `mod_sentinel_finding` AS f ON f.`id` = e.`finding_id` WHERE f.`rule_id` = ? AND f.`source` = ? AND f.`item_key` = ?',
+            [$ruleId, $source->value, $itemKey],
+        )) as $row) {
+            $payload = json_decode(RowValue::get($row, 'payload_json') ?? '', true);
+            $fields = is_array($payload) ? ($payload['fields'] ?? null) : null;
+            $item = is_array($fields) ? ($fields['item'] ?? null) : null;
+            if (is_string($item)) {
+                $out[$item] = true;
+            }
+        }
+        return array_map(strval(...), array_keys($out));
+    }
+
     public static function itemId(string $ruleId, SourceType $source, string $itemKey): string
     {
         return $ruleId . "\n" . $source->value . "\n" . $itemKey;

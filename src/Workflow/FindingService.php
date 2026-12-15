@@ -81,6 +81,16 @@ final readonly class FindingService
     }
 
     /**
+     * Items the findings of a grouping rule already cover for one group.
+     *
+     * @return list<string>
+     */
+    public function filedItems(Rule $rule, string $key): array
+    {
+        return $this->findings->filedItems($rule->id, $rule->source, $key);
+    }
+
+    /**
      * Raise a finding for a condition that was already in the installed system.
      */
     public function raiseExisting(int $changeId, Change $change, Rule $rule, RulePack $pack, \DateTimeImmutable $now): int

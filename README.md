@@ -20,7 +20,7 @@ whether a change is safe or still conformant. It does not by itself make an
 organisation compliant with DCB0129, DCB0160 or the ONC Health IT Certification
 Program. CHPL is authoritative for the certified criteria.
 
-Status: **0.5.0, phases 1–5** (the base engine, the UK & EU mode, the US ONC
+Status: **0.5.1, phases 1–5** (the base engine, the UK & EU mode, the US ONC
 mode, pre-upgrade impact, and immediate detection with the clinical task list).
 
 ## How a change flows
