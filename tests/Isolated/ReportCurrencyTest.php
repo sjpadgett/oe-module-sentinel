@@ -14,16 +14,40 @@ declare(strict_types=1);
 
 namespace OpenEMR\Modules\Sentinel\Tests\Isolated;
 
+use OpenEMR\Modules\Sentinel\Domain\ChangeKind;
+use OpenEMR\Modules\Sentinel\Domain\SourceType;
 use OpenEMR\Modules\Sentinel\Modes\Readiness\CheckStatus;
 use OpenEMR\Modules\Sentinel\Reports\ReportCurrency;
 use OpenEMR\Modules\Sentinel\Reports\ReportKind;
+use OpenEMR\Modules\Sentinel\Reports\ReportRepository;
 use OpenEMR\Modules\Sentinel\Reports\SafetySnapshot;
+use OpenEMR\Modules\Sentinel\Rules\RuleMatcher;
+use OpenEMR\Modules\Sentinel\Rules\RulePackParser;
+use OpenEMR\Modules\Sentinel\Rules\RulePackRepository;
 use OpenEMR\Modules\Sentinel\Scan\ScanHealth;
+use OpenEMR\Modules\Sentinel\State\Change;
+use OpenEMR\Modules\Sentinel\State\StateRepository;
+use OpenEMR\Modules\Sentinel\Workflow\FindingRepository;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Psr\Clock\ClockInterface;
+use Psr\Log\NullLogger;
 
 final class ReportCurrencyTest extends TestCase
 {
+    public function testAnOperationalFindingDoesNotMakeASignedReportOutOfDate(): void
+    {
+        $packs = new RulePackRepository([], new RulePackParser(), new NullLogger());
+        $health = new ScanHealth($packs, self::createStub(ClockInterface::class));
+        $currency = new ReportCurrency(new ReportRepository(), new StateRepository(), $packs, new FindingRepository(), new RuleMatcher(), $health, '8.6.0');
+        $reviewed = new \ReflectionMethod($currency, 'reviewed');
+        $open = ['items' => [], 'changes' => [7 => ['X' => false]]];
+        foreach ([[SourceType::Operation, null], [SourceType::Module, false]] as [$source, $expected]) {
+            $change = new Change($source, 's', 'k', ChangeKind::Existing, [], null, []);
+            self::assertSame($expected, $reviewed->invoke($currency, 7, '2026-12-15 10:00:00', $change, [], $open));
+        }
+    }
+
     /**
      * @return array<string, array{int, int, bool, list<string>, list<string>, CheckStatus}>
      *

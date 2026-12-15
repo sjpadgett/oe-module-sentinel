@@ -27,6 +27,7 @@ use OpenEMR\Modules\Sentinel\Realtime\SaveTarget;
 use OpenEMR\Modules\Sentinel\Rules\RuleMatcher;
 use OpenEMR\Modules\Sentinel\Rules\RulePackRepository;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\CodeScanner;
+use OpenEMR\Modules\Sentinel\Operations\Surveillance;
 use OpenEMR\Modules\Sentinel\Settings\SettingsRepository;
 use OpenEMR\Modules\Sentinel\State\Differ;
 use OpenEMR\Modules\Sentinel\State\ScanSummary;
@@ -58,6 +59,7 @@ final readonly class ScanService
         private string $openemrVersion,
         private ExistingConditions $existing,
         private ManifestStore $manifests,
+        private Surveillance $surveillance,
     ) {
     }
 
@@ -185,6 +187,7 @@ final readonly class ScanService
             }
             $this->state->markScopesInitialised($covered);
             $this->raiseExisting($packs, $current, $scanId, $summary);
+            $summary->findingsRaised += $this->surveillance->run($scanId, $packs);
             $this->state->finishScan($scanId, $summary, 'complete', $this->clock->now());
         } catch (\Throwable $e) {
             $this->state->finishScan($scanId, $summary, 'failed', $this->clock->now());

@@ -33,6 +33,10 @@ use OpenEMR\Modules\Sentinel\Modes\UsOnc\OncWorkflow;
 use OpenEMR\Modules\Sentinel\Modes\UsOnc\TestResultRepository;
 use OpenEMR\Modules\Sentinel\Modes\UsOnc\UsOncMode;
 use OpenEMR\Modules\Sentinel\Modes\UsOnc\UsOncPolicy;
+use OpenEMR\Modules\Sentinel\Operations\DatabaseProbe;
+use OpenEMR\Modules\Sentinel\Operations\OperationHealth;
+use OpenEMR\Modules\Sentinel\Operations\OperationRepository;
+use OpenEMR\Modules\Sentinel\Operations\Surveillance;
 use OpenEMR\Modules\Sentinel\Reports\HazardLogExporter;
 use OpenEMR\Modules\Sentinel\Reports\ReportCurrency;
 use OpenEMR\Modules\Sentinel\Reports\ReportRepository;
@@ -268,7 +272,13 @@ final class Container
             $this->openemrVersion(),
             new ExistingConditions(new RuleMatcher()),
             $this->manifestStore(),
+            new Surveillance(new DatabaseProbe($this->clock()), new OperationRepository(), new StateRepository(), $this->findingService(), $this->clock(), $this->logger()),
         );
+    }
+
+    public function operationHealth(): OperationHealth
+    {
+        return new OperationHealth($this->rulePacks(), new OperationRepository(), $this->scanHealth(), $this->clock());
     }
 
     public function attestations(): AttestationRepository
@@ -301,7 +311,7 @@ final class Container
     public function mode(ModeId $id): ?ModeInterface
     {
         return match ($id) {
-            ModeId::UkEu => new UkEuMode($this->settings(), OEGlobalsBag::getInstance(), $this->clock(), $this->projectDir(), $this->reportCurrency(), $this->scanHealth()),
+            ModeId::UkEu => new UkEuMode($this->settings(), OEGlobalsBag::getInstance(), $this->clock(), $this->projectDir(), $this->reportCurrency(), $this->scanHealth(), $this->operationHealth()),
             ModeId::UsOnc => $this->usOncMode(),
             ModeId::Base => null,
         };
@@ -309,7 +319,7 @@ final class Container
 
     public function usOncMode(): UsOncMode
     {
-        return new UsOncMode($this->settings(), OEGlobalsBag::getInstance(), $this->clock(), $this->openemrVersion(), $this->manifestStore(), new CriteriaMap(), $this->testResults(), $this->reportCurrency(), $this->scanHealth());
+        return new UsOncMode($this->settings(), OEGlobalsBag::getInstance(), $this->clock(), $this->openemrVersion(), $this->manifestStore(), new CriteriaMap(), $this->testResults(), $this->reportCurrency(), $this->scanHealth(), $this->operationHealth());
     }
 
     public function oncReport(): OncReport

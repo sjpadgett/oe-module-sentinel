@@ -1,7 +1,8 @@
 # Clinical Safety Sentinel
 
 An OpenEMR module that watches clinically relevant configuration, code
-and terminology. Changes go into a review queue with a hazard log, a review
+and terminology, and conditions in daily use such as lab results nobody has
+reviewed. What it finds goes into a review queue with a hazard log, a review
 workflow, readiness checks and signed reports. Two assurance modes decide what a
 change means:
 
@@ -20,8 +21,9 @@ whether a change is safe or still conformant. It does not by itself make an
 organisation compliant with DCB0129, DCB0160 or the ONC Health IT Certification
 Program. CHPL is authoritative for the certified criteria.
 
-Status: **0.6.0, phases 1–5** (the base engine, the UK & EU mode, the US ONC
-mode, pre-upgrade impact, and immediate detection with the clinical task list).
+Status: **0.7.0, phases 1–5** (the base engine, the UK & EU mode, the US ONC
+mode, pre-upgrade impact, and immediate detection with the clinical task list),
+plus pull request reports and operational surveillance.
 
 ## How a change flows
 
@@ -41,6 +43,7 @@ US ONC adds: certification impact · SED review · re-test per criterion ·
 - [What it watches](#what-it-watches)
 - [Getting started](#getting-started)
 - [Try it in ten minutes](#try-it-in-ten-minutes)
+- [Operational surveillance](#operational-surveillance)
 - [Rule packs](#rule-packs)
 - [Review workflow](#review-workflow)
 - [When scans run](#when-scans-run)
@@ -106,8 +109,9 @@ or a code mapping was clinically right to begin with; that takes a reviewer.
    `X_Y_Z-to-A_B_C_upgrade.sql` scripts: 0.2.0 adds per-mode finding data and
    the re-test table, and 0.3.0 adds the pre-upgrade finding columns. 0.4.0
    needs no database change, 0.4.1 gives each global setting its own state
-   scope, and 0.5.0 records what each signed report covers. Version 4 of the
-   UK packs needs approving again.
+   scope, 0.5.0 records what each signed report covers, and 0.7.0 adds the
+   surveillance results. Version 4 of the UK and US ONC packs, and the two
+   surveillance packs new in 0.7.0, need approving.
 2. **Open it** from **Admin → Clinical Safety Sentinel**.
 3. **Settings.** Tick the modes you need. Choose the Clinical Safety Officer and
    their registration number. Adjust the decision deadlines if your clinical risk
@@ -165,6 +169,62 @@ To test sign-off properly you need at least two users with `sentinel|signoff`,
 because one person can't both make and approve a change. Put back anything you
 changed afterwards. That change shows up as a finding too.
 
+## Operational surveillance
+
+Changes are not the only risk. Every full scan also counts eleven conditions in
+daily use and raises a finding when one passes the limit set in an approved
+rule pack. **Surveillance** shows the latest result of each.
+
+| Check | Counts | Starting limit |
+|---|---|---|
+| Panic lab results | reports with a panic value, not marked reviewed | 1 day |
+| Abnormal lab results | reports with any abnormal flag, not marked reviewed | 7 days |
+| Orders with no result | orders sent to a lab electronically, with no report | 14 days |
+| Lab files waiting | files left in a lab's local results folder: not imported, or the patient was not matched | 2 days |
+| Direct messages | failed, or never confirmed by the recipient's system | failed at once; unconfirmed 1 day |
+| Imported care summaries | C-CDA and CCD documents waiting for approval in Care Coordination | 7 days |
+| Patient submissions | portal and app submissions waiting for review, not payments | 7 days |
+| Emails | failed, or still in the queue | 1 day |
+| Referrals | referrals with no reply date | 42 days |
+| Duplicate patients | patients scored as near-certain duplicates, not marked unique | any |
+| Background services | services already due at the last scheduled scan that still have not run | 2 hours |
+
+**The limits are examples, not clinical guidance.** Set the ones your
+organisation accepts before approving the packs. Copy
+`uk-operational-surveillance.yaml` or `onc-operational-surveillance.yaml` to
+`sites/<site>/documents/sentinel/rulepacks/`, keep its `name`, and change the
+limits in the copy. The copy is used instead of the shipped pack, and
+approving it approves its limits.
+
+```yaml
+watch:
+  source: operation
+  targets: [critical_results_unreviewed]
+  limits: { older_than_hours: 24, within_days: 365, max: 0 }
+```
+
+An item counts once it has waited `older_than_hours`, unless it is older than
+`within_days` (0 counts them all). A finding is raised when more than `max` count.
+`within_days` keeps old imported history from hiding a new problem. Items it
+leaves out are **not counted anywhere**, so look through them once yourself.
+
+- **One finding per problem.** A check that stays over its limit is not raised
+  again unless its count doubles, and by at least five. When it is back within
+  the limit, the finding's history says so, and the finding stays open until
+  someone reviews it.
+- **No patient data.** Only totals, dates and service names are stored. Each
+  check says where in OpenEMR to find the records themselves.
+- **A check that fails is never green.** It shows **Could not check**. A check
+  with no data in OpenEMR shows **Nothing to check**.
+
+What these checks cannot see:
+
+- result files at labs that use SFTP or a web service;
+- e-prescriptions that failed to send, and failed API writes, because OpenEMR
+  does not record them in a form Sentinel can count;
+- a background service that runs on time but fails each time; and
+- anything at all while scans are stopped. CS-06 and ONC-11 report that.
+
 ## Rule packs
 
 Rule packs are YAML files. A pack only raises findings while its mode is enabled.
@@ -185,13 +245,19 @@ Rule packs are YAML files. A pack only raises findings while its mode is enabled
   rules, DSI source attributes, SMART app registrations, route and USCDI
   demographic lists, options in them that share a code, the DEM layout,
   terminology, custom modules, and any other code no rule covers.
+- `rulepacks/uk_eu/uk-operational-surveillance.yaml` and
+  `rulepacks/us_onc/onc-operational-surveillance.yaml` (11 rules each) cover
+  [operational surveillance](#operational-surveillance).
 
 These packs are **drafts for clinical review**.
 
 - A user with `sentinel|signoff` must approve each pack under **Rule packs**,
   with their registration number and password.
 - Editing a pack changes its SHA-256 fingerprint, so it has to be approved again.
-- Local packs can go in `sites/<site>/documents/sentinel/rulepacks/`.
+- Local packs can go in `sites/<site>/documents/sentinel/rulepacks/`. A local
+  pack with the same name and mode as a shipped one **replaces** it, and Rule
+  packs says so. It does not pick up later changes to the shipped pack, so
+  compare the two after each upgrade.
 
 ```yaml
 pack: { name: my-pack, version: 1, mode: uk_eu, title: My pack }
@@ -319,7 +385,7 @@ the task.
 
 ## Readiness (UK & EU)
 
-There are 15 checks across clinical safety, data protection, technical security,
+There are 16 checks across clinical safety, data protection, technical security,
 interoperability, accessibility and the EU EHDS. Each one is automatic, needs an
 attestation, or depends on #15760 (value-set bindings). Attestations record what
 was confirmed, a reference to the evidence, and the date they expire.
@@ -334,6 +400,7 @@ The clinical safety checks are:
 | CS-04 | Clinical risk management plan on file (attested) |
 | CS-05 | Every finding has been assessed |
 | CS-06 | A full scan completed in the last 24 hours, and every UK & EU pack is approved |
+| CS-07 | [Operational checks](#operational-surveillance) are within their approved limits |
 
 **CS-03** compares the system with what the report covered when it was signed. It
 is a gap while a clinically relevant change since then is not signed off, and
@@ -341,7 +408,7 @@ partial once every such change is signed off but no new report is signed, or whe
 the rule packs or the watched items have changed. A report signed before 0.5.0
 has no record of what it covered, so sign a new one.
 
-CS-02, CS-03 and CS-05 are never **Met** while CS-06 is a gap. They show **Not
+CS-02, CS-03, CS-05 and CS-07 are never **Met** while CS-06 is a gap. They show **Not
 checked**, because no findings means little when scans aren't running.
 
 ## Readiness (US ONC)
@@ -359,10 +426,12 @@ checked**, because no findings means little when scans aren't running.
 | ONC-09 | Rule pack approvals and review history exist as (g)(4) QMS evidence | Auto |
 | ONC-10 | A signed certified-criteria change report covers the installed system as it is now | Auto |
 | ONC-11 | A full scan completed in the last 24 hours, and every US ONC pack is approved | Auto |
+| ONC-12 | [Operational checks](#operational-surveillance) are within their approved limits | Auto |
 | SAFER-* | Annual self-assessment, one per 2025 SAFER Guide (eight guides) | Attest |
 
 **ONC-10** works as [CS-03](#readiness-uk--eu) does, for the certified-criteria
-report. ONC-01, ONC-02, ONC-05 and ONC-10 are never **Met** while ONC-11 is a gap.
+report. ONC-01, ONC-02, ONC-05, ONC-10 and ONC-12 are never **Met** while ONC-11
+is a gap.
 A certified-criteria report signed before 0.6.0 has no record of what it covered,
 so sign a new one.
 

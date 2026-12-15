@@ -34,6 +34,7 @@ use OpenEMR\Modules\Sentinel\Modes\UsOnc\OncFindingData;
 use OpenEMR\Modules\Sentinel\Modes\UsOnc\OncReport;
 use OpenEMR\Modules\Sentinel\Modes\UsOnc\TestOutcome;
 use OpenEMR\Modules\Sentinel\Modes\UsOnc\TestTool;
+use OpenEMR\Modules\Sentinel\Operations\OperationStatus;
 use OpenEMR\Modules\Sentinel\Realtime\SaveEventListener;
 use OpenEMR\Modules\Sentinel\Reports\ReportKind;
 use OpenEMR\Modules\Sentinel\Reports\SafetySnapshot;
@@ -92,6 +93,7 @@ final readonly class SentinelController
             'readiness' => $this->readiness(),
             'rules' => $this->rules(),
             'scans' => $this->scans(),
+            'surveillance' => $this->surveillance(),
             'upgrades' => $this->upgrades($request->query->getString('target')),
             'reports' => $this->reportsPage(),
             'hazard_log' => $this->hazardLogCsv(),
@@ -141,8 +143,25 @@ final readonly class SentinelController
             'packs_total' => count($packs),
             'packs_approved' => count($approved),
             'cso_set' => $this->c->settings()->csoUserId() !== null,
+            'operations_over' => $this->operationsOver(),
             'states' => FindingState::cases(),
         ], 'overview');
+    }
+
+    /**
+     * Operational checks now over their limit, across the enabled modes.
+     */
+    private function operationsOver(): int
+    {
+        $over = 0;
+        foreach ($this->c->modes() as $mode) {
+            foreach ($this->c->operationHealth()->board($mode->id()) as $row) {
+                if ($row['result'] !== null && $row['result']->status === OperationStatus::Breach) {
+                    $over++;
+                }
+            }
+        }
+        return $over;
     }
 
     private function findingsList(Request $request): Response
@@ -414,6 +433,7 @@ final readonly class SentinelController
     {
         $packs = [];
         $enabled = $this->c->settings()->enabledModes();
+        $replaced = $this->c->rulePacks()->replaced();
         foreach ($this->c->rulePacks()->all() as $pack) {
             $approval = $this->c->rulePacks()->approval($pack);
             $packs[] = [
@@ -421,6 +441,7 @@ final readonly class SentinelController
                 'approval' => $approval,
                 'approver' => $approval === null ? '' : ($this->userNames([$approval['approved_by']])[$approval['approved_by']] ?? ''),
                 'mode_enabled' => in_array($pack->mode, $enabled, true),
+                'replaces' => $replaced[$pack->name] ?? null,
             ];
         }
         return $this->render('sentinel/rules.html.twig', [
@@ -463,6 +484,26 @@ final readonly class SentinelController
             'messages' => $messages,
             'can_admin' => $this->can('admin'),
         ], 'scans');
+    }
+
+    /**
+     * Operational checks of each enabled mode, against the limits in its approved packs.
+     */
+    private function surveillance(): Response
+    {
+        $modes = [];
+        foreach ($this->c->modes() as $mode) {
+            $rows = [];
+            foreach ($this->c->operationHealth()->board($mode->id()) as $row) {
+                $finding = $this->c->findings()->latestFor($row['rule']->id, $row['rule']->source, $row['check']->value);
+                $rows[] = [...$row, 'finding' => $finding];
+            }
+            $modes[] = ['mode' => $mode->id(), 'rows' => $rows];
+        }
+        return $this->render('sentinel/surveillance.html.twig', [
+            'modes' => $modes,
+            'can_admin' => $this->can('admin'),
+        ], 'surveillance');
     }
 
     private function scanNow(): Response

@@ -34,11 +34,51 @@ final readonly class RulePackRepository
     }
 
     /**
-     * Every pack on disk that parses. Packs that fail to parse are logged and skipped.
+     * Every pack in use. A pack in a later directory replaces one of the same
+     * name and mode in an earlier one, so a site can set its own limits without
+     * the shipped pack staying unapproved.
      *
      * @return list<RulePack>
      */
     public function all(): array
+    {
+        $packs = [];
+        foreach ($this->onDisk() as $pack) {
+            $packs[self::id($pack)] = $pack;
+        }
+        return array_values($packs);
+    }
+
+    /**
+     * Versions of the packs that another pack of the same name replaces, keyed by name.
+     *
+     * @return array<string, int>
+     */
+    public function replaced(): array
+    {
+        $seen = [];
+        $out = [];
+        foreach ($this->onDisk() as $pack) {
+            $earlier = $seen[self::id($pack)] ?? null;
+            if ($earlier !== null) {
+                $out[$pack->name] = $earlier;
+            }
+            $seen[self::id($pack)] = $pack->version;
+        }
+        return $out;
+    }
+
+    private static function id(RulePack $pack): string
+    {
+        return $pack->mode->value . '/' . $pack->name;
+    }
+
+    /**
+     * Every pack on disk that parses. Packs that fail to parse are logged and skipped.
+     *
+     * @return list<RulePack>
+     */
+    private function onDisk(): array
     {
         $packs = [];
         foreach ($this->directories as $dir) {
@@ -130,7 +170,7 @@ final readonly class RulePackRepository
                         SourceType::ListOption => $lists[$target] = true,
                         SourceType::GlobalSetting => $globals[$target] = true,
                         SourceType::Layout => $layouts[$target] = true,
-                        SourceType::File, SourceType::ClinicalRule, SourceType::Terminology, SourceType::SmartClient, SourceType::DsiAttribute, SourceType::Module => null,
+                        SourceType::File, SourceType::ClinicalRule, SourceType::Terminology, SourceType::SmartClient, SourceType::DsiAttribute, SourceType::Module, SourceType::Operation => null,
                     };
                 }
             }

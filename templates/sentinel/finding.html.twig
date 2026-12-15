@@ -59,7 +59,9 @@
     </div>
 {% endif %}
 
-{% if change and change.kind == 'existing' %}
+{% if change and change.attribution == 'operation' %}
+    <div class="alert alert-warning mt-3 mb-0"><strong>{{ "Operational check over its limit"|xlt }}.</strong> {{ "Nothing was changed. A backlog or failure in daily use passed the limit approved in the rule pack. The figures are from when the finding was raised; see"|xlt }} <a href="{{ self|attr }}?action=surveillance">{{ "Surveillance"|xlt }}</a> {{ "for the latest. Sentinel stores totals only, never patient details."|xlt }}</div>
+{% elseif change and change.kind == 'existing' %}
     <div class="alert alert-warning mt-3 mb-0"><strong>{{ "Already installed"|xlt }}.</strong> {{ "Sentinel found this in the system as it stands; it is not a change. It is raised once, and again only if it changes after sign-off."|xlt }}</div>
 {% endif %}
 
@@ -69,16 +71,18 @@
 
 <div class="row mt-3">
 <div class="col-lg-6">
-    <h5>{{ "The change"|xlt }}</h5>
+    {% set measured = change and change.attribution == 'operation' %}
+    <h5>{{ measured ? "What was measured"|xlt : "The change"|xlt }}</h5>
     {% if change %}
         <table class="table table-sm">
-            <tr><th style="width:30%">{{ "What"|xlt }}</th><td>{{ f.source.label|xlt }} <code>{{ f.itemKey|text }}</code> {{ change.kind|text }}</td></tr>
+            <tr><th style="width:30%">{{ "What"|xlt }}</th><td>{{ f.source.label|xlt }} <code>{{ f.itemKey|text }}</code>{% if not measured %} {{ change.kind|text }}{% endif %}</td></tr>
             <tr><th>{{ "Detected"|xlt }}</th><td>{{ change.detected_at|text }}</td></tr>
             <tr><th>{{ "Made by"|xlt }}</th><td>
                 {% if change.actor_user_id and change.attribution == 'saved_by' %}{{ (users[change.actor_user_id] ?? change.actor_user_id)|text }} <small class="text-muted">({{ "saved in OpenEMR and detected at once"|xlt }})</small>
                 {% elseif change.actor_user_id %}{{ (users[change.actor_user_id] ?? change.actor_user_id)|text }} <small class="text-muted">({{ "from the audit log"|xlt }})</small>
                 {% elseif change.attribution == 'predicted' %}{{ "OpenEMR upgrade (predicted from the release manifest)"|xlt }}
                 {% elseif change.attribution == 'upgrade' %}{{ "OpenEMR upgrade"|xlt }}
+                {% elseif change.attribution == 'operation' %}{{ "Not a change: measured in daily use"|xlt }}
                 {% elseif change.attribution == 'existing' %}{{ "Not a change: already installed when Sentinel checked"|xlt }}
                 {% elseif change.attribution == 'import' %}{{ "Terminology import"|xlt }}
                 {% else %}<span class="text-muted">{{ "Not known"|xlt }}</span>{% endif %}
@@ -86,12 +90,12 @@
         </table>
         {% if change.before is not null or change.after is not null %}
             <table class="table table-sm table-bordered sen-diff">
-                <thead><tr><th>{{ "Field"|xlt }}</th><th>{{ "Before"|xlt }}</th><th>{{ "After"|xlt }}</th></tr></thead>
+                <thead><tr><th>{{ "Field"|xlt }}</th>{% if measured %}<th>{{ "Value"|xlt }}</th>{% else %}<th>{{ "Before"|xlt }}</th><th>{{ "After"|xlt }}</th>{% endif %}</tr></thead>
                 {% set fields = ((change.before ?? {})|keys|merge((change.after ?? {})|keys))|reduce((carry, v) => v in carry ? carry : carry|merge([v]), []) %}
                 {% for field in fields %}
-                    <tr class="{{ field in change.changed_fields ? 'sen-changed' : '' }}">
+                    <tr class="{{ field in change.changed_fields and not measured ? 'sen-changed' : '' }}">
                         <td>{{ field|text }}</td>
-                        <td style="white-space:pre-line">{{ (change.before[field] ?? '')|text }}</td>
+                        {% if not measured %}<td style="white-space:pre-line">{{ (change.before[field] ?? '')|text }}</td>{% endif %}
                         <td style="white-space:pre-line">{{ (change.after[field] ?? '')|text }}</td>
                     </tr>
                 {% endfor %}

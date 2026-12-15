@@ -246,3 +246,18 @@ ALTER TABLE `mod_sentinel_finding` ADD COLUMN `expected_hash` VARCHAR(64) DEFAUL
 #IfMissingColumn mod_sentinel_finding confirmed_change_id
 ALTER TABLE `mod_sentinel_finding` ADD COLUMN `confirmed_change_id` BIGINT UNSIGNED DEFAULT NULL COMMENT 'Pre-upgrade finding: change seen after the upgrade';
 #EndIf
+
+#IfNotTable mod_sentinel_operation
+CREATE TABLE `mod_sentinel_operation` (
+  `mode` VARCHAR(16) NOT NULL,
+  `rule_id` VARCHAR(64) NOT NULL,
+  `status` VARCHAR(16) NOT NULL COMMENT 'ok, breach, not_used or unavailable',
+  `item_count` INT UNSIGNED NOT NULL DEFAULT 0,
+  `oldest` DATETIME DEFAULT NULL,
+  `detail` VARCHAR(1000) NOT NULL DEFAULT '',
+  `checked_at` DATETIME NOT NULL,
+  `breach_since` DATETIME DEFAULT NULL,
+  `raised_count` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'Count when a finding was last raised for this breach',
+  PRIMARY KEY (`mode`, `rule_id`)
+) ENGINE=InnoDB COMMENT='Latest result of each operational check; totals only, no patient data';
+#EndIf

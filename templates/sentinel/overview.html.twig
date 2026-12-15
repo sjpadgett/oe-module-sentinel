@@ -53,6 +53,7 @@
             <p class="text-muted">{{ "No scan has run yet."|xlt }}</p>
         {% endif %}
         <p>{{ "Rule packs approved"|xlt }}: {{ packs_approved|text }} / {{ packs_total|text }}</p>
+        <p>{{ "Operational checks over their limit"|xlt }}: <a href="{{ self|attr }}?action=surveillance"{{ operations_over > 0 ? ' class="text-danger font-weight-bold"' : '' }}>{{ operations_over|text }}</a></p>
     </div>
     <div class="col-md-6">
         <h5>{{ "Readiness"|xlt }}</h5>

@@ -160,6 +160,10 @@ final readonly class ReportCurrency
      */
     private function reviewed(int $id, string $detectedAt, Change $change, array $packs, array $reviews): ?bool
     {
+        if ($change->source === SourceType::Operation) {
+            // A condition of the running system, judged by its own readiness check; nothing installed changed.
+            return null;
+        }
         $raised = $reviews['changes'][$id] ?? [];
         if ($change->kind === ChangeKind::Existing) {
             return $raised === [] ? null : !in_array(false, $raised, true);

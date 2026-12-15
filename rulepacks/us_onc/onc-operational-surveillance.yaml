@@ -1,0 +1,178 @@
+# US ONC rule pack: conditions in daily use that can harm a patient although
+# nothing was changed, such as results nobody has reviewed.
+#
+# Most of these support the SAFER Guides and not a certified criterion. A rule
+# names criteria only where a failure may mean the certified capability itself
+# has stopped working.
+#
+# The limits are examples, not clinical guidance. Set the ones your organisation
+# accepts before approving: copy this file to
+# sites/<site>/documents/sentinel/rulepacks/, keep the pack name, and change the
+# limits there. The copy is used instead of this file.
+#
+#   older_than_hours  an item counts once it has waited this long
+#   within_days       leave out items older than this; 0 counts them all
+#   max               how many may wait before a finding is raised
+#
+# within_days keeps old, imported history from hiding a new problem. Items it
+# leaves out are not counted anywhere, so check them once before approving.
+pack:
+  name: onc-operational-surveillance
+  version: 1
+  mode: us_onc
+  title: Operational surveillance (US ONC starter pack)
+
+rules:
+  - id: ONC-OPS-LAB-01
+    version: 1
+    hazard_area: results_vitals
+    title: Panic lab results not reviewed
+    watch:
+      source: operation
+      targets: [critical_results_unreviewed]
+      limits: { older_than_hours: 24, within_days: 365, max: 0 }
+    suggest:
+      severity: major
+      hazard: "A result in the panic range has not been reviewed, so urgent treatment is delayed."
+    modes:
+      us_onc: { criteria: [], obligation: "SAFER Test Results Reporting and Follow-Up: find out why panic results were not acknowledged in time." }
+
+  - id: ONC-OPS-LAB-02
+    version: 1
+    hazard_area: results_vitals
+    title: Abnormal lab results not reviewed
+    watch:
+      source: operation
+      targets: [abnormal_results_unreviewed]
+      limits: { older_than_hours: 168, within_days: 365, max: 0 }
+    suggest:
+      severity: considerable
+      hazard: "An abnormal result has not been reviewed, so a diagnosis or treatment is delayed or missed."
+    modes:
+      us_onc: { criteria: [], obligation: "SAFER Test Results Reporting and Follow-Up: review how abnormal results reach the ordering clinician." }
+
+  - id: ONC-OPS-LAB-03
+    version: 1
+    hazard_area: results_vitals
+    title: Lab orders with no result
+    watch:
+      source: operation
+      targets: [orders_without_results]
+      limits: { older_than_hours: 336, within_days: 365, max: 0 }
+    suggest:
+      severity: considerable
+      hazard: "A test was lost or its result never arrived, and nobody has noticed."
+    modes:
+      us_onc: { criteria: [], obligation: "SAFER Test Results Reporting and Follow-Up: check the lab interface and how outstanding orders are followed up." }
+
+  - id: ONC-OPS-LAB-04
+    version: 1
+    hazard_area: results_vitals
+    title: Lab result files not imported
+    watch:
+      source: operation
+      targets: [lab_files_waiting]
+      limits: { older_than_hours: 48, within_days: 0, max: 0 }
+    suggest:
+      severity: considerable
+      hazard: "Results have arrived but are not in any chart, because a file failed to import or its patient could not be matched."
+    modes:
+      us_onc: { criteria: [], obligation: "SAFER Test Results Reporting and Follow-Up: import or match the waiting files, and find out why they were left." }
+
+  - id: ONC-OPS-XFER-01
+    version: 1
+    hazard_area: transitions_of_care
+    title: Direct messages not delivered
+    watch:
+      source: operation
+      targets: [direct_messages_undelivered]
+      limits: { older_than_hours: 24, within_days: 30, max: 0 }
+    suggest:
+      severity: considerable
+      hazard: "A care summary or referral never reached the receiving clinician, and the sender believes it did."
+    modes:
+      us_onc: { criteria: ["(h)(1)", "(b)(1)"], obligation: "Check the Direct service and its trust certificates. Re-test delivery if the cause is in OpenEMR or its setup." }
+
+  - id: ONC-OPS-XFER-02
+    version: 1
+    hazard_area: transitions_of_care
+    title: Imported care summaries not reviewed
+    watch:
+      source: operation
+      targets: [imported_documents_unreviewed]
+      limits: { older_than_hours: 168, within_days: 365, max: 0 }
+    suggest:
+      severity: considerable
+      hazard: "Medicines, problems or allergies from another provider are not in the chart when a decision is made."
+    modes:
+      us_onc: { criteria: [], obligation: "Work through the Care Coordination approval list. Re-test C-CDA import if documents are stuck rather than waiting." }
+
+  - id: ONC-OPS-PORTAL-01
+    version: 1
+    hazard_area: patient_portal
+    title: Patient submissions not reviewed
+    watch:
+      source: operation
+      targets: [patient_submissions_waiting]
+      limits: { older_than_hours: 168, within_days: 365, max: 0 }
+    suggest:
+      severity: significant
+      hazard: "A patient reported a change or sent a form that no one has read."
+    modes:
+      us_onc: { criteria: ["(e)(3)"], obligation: "Review how patient-submitted information reaches staff." }
+
+  - id: ONC-OPS-MSG-01
+    version: 1
+    hazard_area: patient_portal
+    title: Emails not sent
+    watch:
+      source: operation
+      targets: [email_failed]
+      limits: { older_than_hours: 24, within_days: 14, max: 0 }
+    suggest:
+      severity: significant
+      hazard: "Patients miss appointment, result or portal notices because email is failing."
+    modes:
+      us_onc: { criteria: [], obligation: "SAFER Clinician Communication: check the mail settings and which messages were lost." }
+
+  - id: ONC-OPS-REF-01
+    version: 1
+    hazard_area: transitions_of_care
+    title: Referrals with no reply
+    watch:
+      source: operation
+      targets: [referrals_without_reply]
+      limits: { older_than_hours: 1008, within_days: 365, max: 0 }
+    suggest:
+      severity: considerable
+      hazard: "A patient was not seen by the specialist, or the reply never came back, and nobody has followed it up."
+    modes:
+      us_onc: { criteria: [], obligation: "SAFER Clinician Communication: check how referrals are followed up." }
+
+  - id: ONC-OPS-ID-01
+    version: 1
+    hazard_area: patient_identification
+    title: Likely duplicate patients
+    watch:
+      source: operation
+      targets: [duplicate_patients]
+      limits: { older_than_hours: 0, within_days: 0, max: 0 }
+    suggest:
+      severity: considerable
+      hazard: "A patient has two charts, so allergies, medicines or results in one are not seen in the other."
+    modes:
+      us_onc: { criteria: [], obligation: "SAFER Patient Identification: merge the duplicates or mark them unique, and find out how they were created." }
+
+  - id: ONC-OPS-QUEUE-01
+    version: 1
+    hazard_area: system_operation
+    title: Background services not running
+    watch:
+      source: operation
+      targets: [background_services_overdue]
+      limits: { older_than_hours: 2, within_days: 0, max: 0 }
+    suggest:
+      severity: considerable
+      hazard: "Messages, reminders or reports silently stop being processed."
+    modes:
+      us_onc: { criteria: [], obligation: "SAFER System Management: restart the service and check that the scheduler covers it." }

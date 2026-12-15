@@ -18,6 +18,7 @@ use OpenEMR\Modules\Sentinel\Domain\ChangeKind;
 use OpenEMR\Modules\Sentinel\Domain\ControlType;
 use OpenEMR\Modules\Sentinel\Domain\FindingState;
 use OpenEMR\Modules\Sentinel\Domain\Severity;
+use OpenEMR\Modules\Sentinel\Domain\SourceType;
 use OpenEMR\Modules\Sentinel\Rules\Rule;
 use OpenEMR\Modules\Sentinel\Rules\RulePack;
 use OpenEMR\Modules\Sentinel\Settings\SettingsRepository;
@@ -70,6 +71,18 @@ final readonly class FindingService
             return null;
         }
         return $this->insertFinding($changeId, $change, $rule, $pack, $now, $latest?->id, [], ['event' => 'raised']);
+    }
+
+    /**
+     * Note on the open finding for an operational check that it is back within its limit.
+     * The finding stays open: someone still has to say why it happened.
+     */
+    public function noteRecovery(Rule $rule, string $key, int $count, \DateTimeImmutable $now): void
+    {
+        $latest = $this->findings->latestFor($rule->id, $rule->source, $key);
+        if ($latest !== null && !$latest->state->isClosed()) {
+            $this->findings->appendEvent($latest->id, $latest->state, $latest->state, null, $now, ['event' => 'back_within_limit', 'count' => $count]);
+        }
     }
 
     /**
@@ -189,7 +202,7 @@ final readonly class FindingService
             'hazard_area' => $rule->hazardArea,
             'source' => $change->source->value,
             'item_key' => $key,
-            'title' => mb_substr($rule->title . ': ' . $key, 0, 255),
+            'title' => mb_substr(self::title($rule, $change), 0, 255),
             'state' => FindingState::Open->value,
             'suggested_severity' => $rule->suggestedSeverity->value,
             'hazard' => $rule->suggestedHazard,
@@ -216,6 +229,14 @@ final readonly class FindingService
     }
 
     /**
+     * An operational rule has one item, its check, so its title says it all.
+     */
+    private static function title(Rule $rule, Change $change): string
+    {
+        return $change->source === SourceType::Operation ? $rule->title : $rule->title . ': ' . $rule->findingKey($change);
+    }
+
+    /**
      * Tell the notifier (the task list) about a new finding, and note the task in its history.
      */
     private function notifyRaised(int $id, Rule $rule, Change $change, \DateTimeImmutable $now): void
@@ -224,7 +245,7 @@ final readonly class FindingService
         if ($finding === null) {
             return;
         }
-        $taskUuid = $this->notifier->raised($id, $rule->title . ': ' . $rule->findingKey($change), $rule->suggestedSeverity, $finding->dueAt);
+        $taskUuid = $this->notifier->raised($id, self::title($rule, $change), $rule->suggestedSeverity, $finding->dueAt);
         if ($taskUuid !== null) {
             $this->findings->appendEvent($id, $finding->state, $finding->state, null, $now, ['event' => 'task_opened', 'task_uuid' => $taskUuid]);
         }

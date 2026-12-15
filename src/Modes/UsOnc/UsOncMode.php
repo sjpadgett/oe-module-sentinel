@@ -25,6 +25,7 @@ use OpenEMR\Modules\Sentinel\Modes\Readiness\CheckMethod;
 use OpenEMR\Modules\Sentinel\Modes\Readiness\CheckResult;
 use OpenEMR\Modules\Sentinel\Modes\Readiness\CheckStatus;
 use OpenEMR\Modules\Sentinel\Modes\Readiness\ReadinessCheck;
+use OpenEMR\Modules\Sentinel\Operations\OperationHealth;
 use OpenEMR\Modules\Sentinel\Reports\ReportCurrency;
 use OpenEMR\Modules\Sentinel\Scan\ScanHealth;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\CodeScanner;
@@ -63,6 +64,7 @@ final readonly class UsOncMode implements ModeInterface
         private TestResultRepository $results,
         private ReportCurrency $currency,
         private ScanHealth $health,
+        private OperationHealth $operations,
     ) {
     }
 
@@ -90,6 +92,7 @@ final readonly class UsOncMode implements ModeInterface
             new ReadinessCheck('ONC-09', 'Quality management (g)(4)', 'Rule pack approvals and review history exist as QMS evidence', 'Sentinel approvals, finding history and re-test records', CheckMethod::Auto, $this->qmsEvidence(...)),
             new ReadinessCheck('ONC-10', 'Change control', 'A signed certified-criteria change report covers the installed system as it is now', 'Signed Sentinel reports, and the changes recorded since', CheckMethod::Auto, fn (): CheckResult => $this->currency->check(ModeId::UsOnc)),
             new ReadinessCheck('ONC-11', 'Change control', 'Scans are running and every rule pack is approved', 'Scan history and rule pack approvals', CheckMethod::Auto, fn (): CheckResult => $this->health->check(ModeId::UsOnc)),
+            new ReadinessCheck('ONC-12', 'Operational safety', 'Operational checks are within their approved limits', 'Surveillance results of the last full scan', CheckMethod::Auto, fn (): CheckResult => $this->operations->check(ModeId::UsOnc)),
         ];
         foreach (self::SAFER_GUIDES as $id => $guide) {
             $checks[] = new ReadinessCheck($id, 'SAFER Guides (2025)', 'Annual self-assessment: ' . $guide, 'Attestation by the person who led the assessment', CheckMethod::Attest, static fn (): CheckResult => new CheckResult(CheckStatus::NotChecked, ''));

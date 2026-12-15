@@ -18,6 +18,8 @@ use OpenEMR\Modules\Sentinel\Domain\ChangeKind;
 use OpenEMR\Modules\Sentinel\Domain\ModeId;
 use OpenEMR\Modules\Sentinel\Domain\Severity;
 use OpenEMR\Modules\Sentinel\Domain\SourceType;
+use OpenEMR\Modules\Sentinel\Operations\OperationCheck;
+use OpenEMR\Modules\Sentinel\Operations\OperationLimits;
 use Symfony\Component\Yaml\Yaml;
 
 final class RulePackParser
@@ -129,7 +131,30 @@ final class RulePackParser
             self::stringMap($watch, 'where', $file),
             ($watch['fallback'] ?? false) === true,
             $existing,
+            self::limits($watch, $source, $file),
         );
+    }
+
+    /**
+     * The limits of an operational rule. Every one must be written out, so whoever approves the pack sees it.
+     *
+     * @param array<mixed> $watch
+     */
+    private static function limits(array $watch, SourceType $source, string $file): ?OperationLimits
+    {
+        if ($source !== SourceType::Operation) {
+            return null;
+        }
+        $targets = self::stringList($watch, 'targets');
+        if (count($targets) !== 1 || OperationCheck::tryFrom($targets[0]) === null) {
+            throw new RulePackException('An operational rule must name one known check in ' . basename($file));
+        }
+        $limits = self::map($watch, 'limits', $file);
+        try {
+            return new OperationLimits(self::int($limits, 'older_than_hours', $file), self::int($limits, 'within_days', $file), self::int($limits, 'max', $file));
+        } catch (\DomainException $e) {
+            throw new RulePackException('The limits of ' . $targets[0] . ' are not valid in ' . basename($file), 0, $e);
+        }
     }
 
     /**
@@ -148,7 +173,7 @@ final class RulePackParser
         $valid = match ($check) {
             ExistingCheck::Value => $hasToValue && $source === SourceType::GlobalSetting,
             ExistingCheck::SharedCode => $source === SourceType::ListOption,
-            ExistingCheck::Present => $source !== SourceType::File,
+            ExistingCheck::Present => $source !== SourceType::File && $source !== SourceType::Operation,
             null => false,
         };
         if (!$valid) {

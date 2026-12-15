@@ -1,0 +1,43 @@
+{#
+ # Clinical Safety Sentinel
+ #
+ # @package   OpenEMR
+ # @link      https://www.open-emr.org
+ # @author    Jerry Padgett <sjpadgett@gmail.com>
+ # @copyright Copyright (c) 2026 Jerry Padgett <sjpadgett@gmail.com>
+ # @license   https://github.com/openemr/openemr/blob/master/LICENSE GNU General Public License 3
+ #}
+{% extends "sentinel/layout.html.twig" %}
+{% block content %}
+<p class="text-muted" style="max-width:60rem">{{ "Changes are not the only risk: a result nobody reviews or a message that never arrives can also harm a patient. Every full scan counts these conditions and raises a finding when one passes the limit approved in its rule pack. Only totals and dates are stored, never patient details."|xlt }}</p>
+{% for m in modes %}
+    <h4>{{ m.mode.label|xlt }}</h4>
+    {% if m.rows %}
+    <div class="table-responsive">
+    <table class="table table-sm">
+        <thead><tr><th>{{ "Check"|xlt }}</th><th>{{ "Status"|xlt }}</th><th>{{ "Count"|xlt }}</th><th>{{ "Oldest"|xlt }}</th><th>{{ "Limit"|xlt }}</th><th>{{ "Over since"|xlt }}</th><th>{{ "Checked"|xlt }}</th><th>{{ "Latest finding"|xlt }}</th></tr></thead>
+        {% for row in m.rows %}
+            <tr>
+                <td>{{ row.check.label|xlt }}<div class="small text-muted">{{ row.rule.id|text }} &middot; {{ row.check.where|xlt }}</div></td>
+                {% if row.result is null %}
+                    <td class="sen-op-not_used font-weight-bold">{{ "Not checked yet"|xlt }}</td><td></td><td></td>
+                {% else %}
+                    <td class="sen-op-{{ row.result.status.value|attr }} font-weight-bold">{{ row.result.status.label|xlt }}{% if row.stale %}<div class="small sen-op-unavailable">{{ "Out of date: no full scan in the last day"|xlt }}</div>{% endif %}<div class="small font-weight-normal text-muted">{{ row.result.detail|text }}</div></td>
+                    <td>{{ row.result.status.value in ['ok', 'breach'] ? row.result.count|text : '' }}</td>
+                    <td class="small">{{ row.result.oldest|text }}</td>
+                {% endif %}
+                <td class="small">{{ row.limits.describe|text }}</td>
+                <td class="small">{{ row.result ? row.result.breachSince|text : '' }}</td>
+                <td class="small">{{ row.result ? row.result.checkedAt|text : '' }}</td>
+                <td>{% if row.finding %}<a href="{{ self|attr }}?action=finding&id={{ row.finding.id|attr_url }}">SEN-{{ row.finding.id|text }}</a> <small class="text-muted">{{ row.finding.state.label|xlt }}</small>{% endif %}</td>
+            </tr>
+        {% endfor %}
+    </table>
+    </div>
+    {% else %}
+    <p class="text-muted">{{ "No approved rule pack for this mode has operational checks. Review and approve the surveillance pack in"|xlt }} <a href="{{ self|attr }}?action=rules">{{ "Rule packs"|xlt }}</a>.</p>
+    {% endif %}
+{% else %}
+    <p class="text-muted">{{ "No mode is enabled."|xlt }}</p>
+{% endfor %}
+{% endblock %}

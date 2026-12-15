@@ -313,7 +313,7 @@ final class UsOncTest extends TestCase
             SourceType::File => ($rule->targets[0] ?? 'src/') . 'Example.php',
             SourceType::ListOption, SourceType::Layout => ($rule->targets[0] ?? 'x') . '/1',
             SourceType::GlobalSetting => $rule->targets[0] ?? 'x',
-            SourceType::ClinicalRule, SourceType::Terminology, SourceType::SmartClient, SourceType::DsiAttribute, SourceType::Module => 'item',
+            SourceType::ClinicalRule, SourceType::Terminology, SourceType::SmartClient, SourceType::DsiAttribute, SourceType::Module, SourceType::Operation => 'item',
         };
         return new Change($rule->source, 'scope', $key, ChangeKind::Modified, ['value'], [], []);
     }

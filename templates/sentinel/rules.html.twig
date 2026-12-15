@@ -14,6 +14,7 @@
 <div class="card mb-3">
     <div class="card-header d-flex justify-content-between">
         <div><strong>{{ p.pack.title|text }}</strong> <span class="text-muted">{{ p.pack.name|text }} v{{ p.pack.version|text }} &middot; {{ p.pack.mode.label|xlt }}</span>
+            {% if p.replaces is not null %}<span class="badge badge-info">{{ "Site pack, used instead of the shipped version"|xlt }} {{ p.replaces|text }}</span>{% endif %}
             {% if not p.mode_enabled %}<span class="badge badge-secondary">{{ "Mode not enabled"|xlt }}</span>{% endif %}</div>
         <div>
             {% if p.approval %}
@@ -33,8 +34,9 @@
                     <td>{{ rule.hazardArea|text }}</td>
                     <td class="small">{{ rule.source.label|xlt }}: <code>{{ rule.targets ? rule.targets|join(', ')|text : 'any'|xlt }}</code>
                         {% if rule.fields %}<div>{{ "fields"|xlt }}: {{ rule.fields|join(', ')|text }}</div>{% endif %}
-                        {% if rule.toValue is not null %}<div>{{ "becomes"|xlt }} "{{ rule.toValue|text }}"</div>{% endif %}</td>
-                    <td class="small">{{ rule.when|map(k => k.value)|join(', ')|text }}</td>
+                        {% if rule.toValue is not null %}<div>{{ "becomes"|xlt }} "{{ rule.toValue|text }}"</div>{% endif %}
+                        {% if rule.limits %}<div><strong>{{ "limit"|xlt }}</strong>: {{ rule.limits.describe|text }}</div>{% endif %}</td>
+                    <td class="small">{{ rule.limits ? 'every full scan'|xlt : rule.when|map(k => k.value)|join(', ')|text }}</td>
                     <td>{{ rule.suggestedSeverity.label|xlt }}</td>
                     <td class="small">{{ rule.suggestedHazard|text }}</td>
                 </tr>

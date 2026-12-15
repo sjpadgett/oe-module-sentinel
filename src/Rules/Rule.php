@@ -17,6 +17,8 @@ namespace OpenEMR\Modules\Sentinel\Rules;
 use OpenEMR\Modules\Sentinel\Domain\ChangeKind;
 use OpenEMR\Modules\Sentinel\Domain\Severity;
 use OpenEMR\Modules\Sentinel\Domain\SourceType;
+use OpenEMR\Modules\Sentinel\Operations\OperationCheck;
+use OpenEMR\Modules\Sentinel\Operations\OperationLimits;
 use OpenEMR\Modules\Sentinel\State\Change;
 
 final readonly class Rule
@@ -31,6 +33,7 @@ final readonly class Rule
      * @param array<string, string> $where    content fields that must hold these values, before or after the change
      * @param bool                  $fallback the rule applies only when no other rule of its mode matches the change
      * @param ?ExistingCheck        $existing how the rule judges what is already installed; null when it only looks at changes
+     * @param ?OperationLimits      $limits   limits of an operational check; null for every other source
      */
     public function __construct(
         public string $id,
@@ -50,7 +53,16 @@ final readonly class Rule
         public array $where = [],
         public bool $fallback = false,
         public ?ExistingCheck $existing = null,
+        public ?OperationLimits $limits = null,
     ) {
+    }
+
+    /**
+     * The operational check this rule sets limits for, if it is that kind of rule.
+     */
+    public function operation(): ?OperationCheck
+    {
+        return $this->source === SourceType::Operation ? OperationCheck::tryFrom($this->targets[0] ?? '') : null;
     }
 
     /**

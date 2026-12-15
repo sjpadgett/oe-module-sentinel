@@ -25,6 +25,8 @@ enum SourceType: string
     case SmartClient = 'smart_client';
     case DsiAttribute = 'dsi_attribute';
     case Module = 'module';
+    /** Not something installed: a condition of the running system (see Operations\Surveillance). */
+    case Operation = 'operation';
 
     public function label(): string
     {
@@ -38,6 +40,7 @@ enum SourceType: string
             self::SmartClient => 'SMART app',
             self::DsiAttribute => 'DSI source attribute',
             self::Module => 'Custom module',
+            self::Operation => 'Operational check',
         };
     }
 }

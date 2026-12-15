@@ -26,6 +26,7 @@ use OpenEMR\Modules\Sentinel\Modes\Readiness\CheckMethod;
 use OpenEMR\Modules\Sentinel\Modes\Readiness\CheckResult;
 use OpenEMR\Modules\Sentinel\Modes\Readiness\CheckStatus;
 use OpenEMR\Modules\Sentinel\Modes\Readiness\ReadinessCheck;
+use OpenEMR\Modules\Sentinel\Operations\OperationHealth;
 use OpenEMR\Modules\Sentinel\Reports\ReportCurrency;
 use OpenEMR\Modules\Sentinel\Scan\ScanHealth;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\RowValue;
@@ -41,6 +42,7 @@ final readonly class UkEuMode implements ModeInterface
         private string $projectDir,
         private ReportCurrency $currency,
         private ScanHealth $health,
+        private OperationHealth $operations,
     ) {
     }
 
@@ -63,6 +65,7 @@ final readonly class UkEuMode implements ModeInterface
             new ReadinessCheck('CS-04', 'Clinical safety', 'Clinical risk management plan on file', 'Attestation', CheckMethod::Attest, static fn (): CheckResult => new CheckResult(CheckStatus::NotChecked, '')),
             new ReadinessCheck('CS-05', 'Clinical safety', 'Every finding has been assessed', 'Sentinel findings', CheckMethod::Auto, $this->nothingUnassessed(...)),
             new ReadinessCheck('CS-06', 'Clinical safety', 'Scans are running and every rule pack is approved', 'Scan history and rule pack approvals', CheckMethod::Auto, fn (): CheckResult => $this->health->check(ModeId::UkEu)),
+            new ReadinessCheck('CS-07', 'Clinical safety', 'Operational checks are within their approved limits', 'Surveillance results of the last full scan', CheckMethod::Auto, fn (): CheckResult => $this->operations->check(ModeId::UkEu)),
             new ReadinessCheck('DP-01', 'Data protection', 'Audit logging on and break-glass logging forced', 'Settings enable_auditlog, gbl_force_log_breakglass', CheckMethod::Auto, $this->auditLogging(...)),
             new ReadinessCheck('DP-02', 'Data protection', 'DPIA, lawful basis and retention policy recorded', 'Attestation (no OpenEMR feature yet)', CheckMethod::Attest, static fn (): CheckResult => new CheckResult(CheckStatus::NotChecked, '')),
             new ReadinessCheck('SEC-01', 'Technical security', 'Active users are enrolled in multi-factor authentication', 'MFA registrations of active users', CheckMethod::Auto, $this->mfaCoverage(...)),

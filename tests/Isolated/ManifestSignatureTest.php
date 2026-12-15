@@ -20,6 +20,8 @@ use OpenEMR\Modules\Sentinel\Modes\Readiness\CheckStatus;
 use OpenEMR\Modules\Sentinel\Modes\UsOnc\CriteriaMap;
 use OpenEMR\Modules\Sentinel\Modes\UsOnc\TestResultRepository;
 use OpenEMR\Modules\Sentinel\Modes\UsOnc\UsOncMode;
+use OpenEMR\Modules\Sentinel\Operations\OperationHealth;
+use OpenEMR\Modules\Sentinel\Operations\OperationRepository;
 use OpenEMR\Modules\Sentinel\Reports\ReportCurrency;
 use OpenEMR\Modules\Sentinel\Reports\ReportRepository;
 use OpenEMR\Modules\Sentinel\Rules\RuleMatcher;
@@ -130,7 +132,7 @@ final class ManifestSignatureTest extends TestCase
         $packs = new RulePackRepository([$this->dir], new RulePackParser(), new NullLogger());
         $health = new ScanHealth($packs, $clock);
         $currency = new ReportCurrency(new ReportRepository(), new StateRepository(), $packs, new FindingRepository(), new RuleMatcher(), $health, '8.1.0');
-        $mode = new UsOncMode(new SettingsRepository(), new OEGlobalsBag(), $clock, '8.1.0', new ManifestStore([$this->dir . '/manifests'], $this->keys()), new CriteriaMap(), new TestResultRepository(), $currency, $health);
+        $mode = new UsOncMode(new SettingsRepository(), new OEGlobalsBag(), $clock, '8.1.0', new ManifestStore([$this->dir . '/manifests'], $this->keys()), new CriteriaMap(), new TestResultRepository(), $currency, $health, new OperationHealth($packs, new OperationRepository(), $health, $clock));
         // ONC-01 itself; building the whole check list reads settings from the database.
         $result = (new \ReflectionMethod($mode, 'certifiedBuild'))->invoke($mode);
         self::assertInstanceOf(\OpenEMR\Modules\Sentinel\Modes\Readiness\CheckResult::class, $result);
