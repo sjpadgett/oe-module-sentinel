@@ -63,11 +63,35 @@ final class DifferTest extends TestCase
         self::assertSame(['content'], $changes[0]->changedFields);
     }
 
+    public function testAFieldNotRecordedBeforeIsStoredButIsNotAChange(): void
+    {
+        $before = ['rule_a' => self::entry(self::clinicalRule(['targets' => 't1']))];
+        $same = ['rule_a' => self::clinicalRule(['targets' => 't1', 'filters' => 'age 50'])];
+        $differ = new Differ();
+        self::assertSame([], $differ->diff($before, $same));
+        self::assertSame([$same['rule_a']], $differ->widened($before, $same));
+
+        $changed = ['rule_a' => self::clinicalRule(['targets' => 't2', 'filters' => 'age 50'])];
+        self::assertSame(['targets'], $differ->diff($before, $changed)[0]->changedFields);
+        self::assertSame([], $differ->widened($before, $changed));
+
+        $nullBefore = ['rule_a' => self::entry(self::clinicalRule(['targets' => 't1', 'filters' => null]))];
+        self::assertSame(['filters'], $differ->diff($nullBefore, $same)[0]->changedFields);
+    }
+
     public function testContentHashIgnoresKeyOrder(): void
     {
         $a = SnapshotItem::fromContent(SourceType::GlobalSetting, 'global:x', 'x', ['a' => '1', 'b' => '2']);
         $b = SnapshotItem::fromContent(SourceType::GlobalSetting, 'global:x', 'x', ['b' => '2', 'a' => '1']);
         self::assertSame($a->hash, $b->hash);
+    }
+
+    /**
+     * @param array<string, ?string> $content
+     */
+    private static function clinicalRule(array $content): SnapshotItem
+    {
+        return SnapshotItem::fromContent(SourceType::ClinicalRule, 'clinical_rule', 'rule_a', $content);
     }
 
     private static function route(string $id, string $title, string $codes): SnapshotItem

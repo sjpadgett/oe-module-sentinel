@@ -34,7 +34,7 @@
     <ol class="mb-0">
         <li{% if cso_set %} class="text-muted"{% endif %}>{{ "Name the Clinical Safety Officer and their registration in"|xlt }} <a href="{{ self|attr }}?action=settings">{{ "Settings"|xlt }}</a>.</li>
         <li{% if packs_approved > 0 %} class="text-muted"{% endif %}>{{ "Review and approve the rule packs in"|xlt }} <a href="{{ self|attr }}?action=rules">{{ "Rule packs"|xlt }}</a>. {{ "Only approved rules raise findings."|xlt }}</li>
-        <li>{{ "Run a first scan in"|xlt }} <a href="{{ self|attr }}?action=scans">{{ "Scans"|xlt }}</a>. {{ "The first scan records the current state; later scans report changes to it."|xlt }}</li>
+        <li>{{ "Run a first scan in"|xlt }} <a href="{{ self|attr }}?action=scans">{{ "Scans"|xlt }}</a>. {{ "The first scan records the current state and raises unsafe conditions already in it; later scans also report changes."|xlt }}</li>
     </ol>
 </div>
 {% endif %}

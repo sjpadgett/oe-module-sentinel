@@ -15,6 +15,7 @@ declare(strict_types=1);
 namespace OpenEMR\Modules\Sentinel\State;
 
 use OpenEMR\Common\Database\QueryUtils;
+use OpenEMR\Modules\Sentinel\Domain\ChangeKind;
 use OpenEMR\Modules\Sentinel\Domain\ScanTrigger;
 use OpenEMR\Modules\Sentinel\Domain\SourceType;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\RowValue;
@@ -104,6 +105,67 @@ final class StateRepository
         $out = [];
         foreach (RowValue::rows(QueryUtils::fetchRecords('SELECT `item_key`, `content_hash` FROM `mod_sentinel_state` WHERE `scope` = ?', [$scope])) as $row) {
             $out[RowValue::get($row, 'item_key') ?? ''] = RowValue::get($row, 'content_hash') ?? '';
+        }
+        return $out;
+    }
+
+    /**
+     * One fingerprint per watched source over all its items.
+     *
+     * @return array<string, string> source => hash
+     */
+    public function fingerprints(): array
+    {
+        $contexts = [];
+        foreach (RowValue::rows(QueryUtils::fetchRecords('SELECT `source`, `scope`, `item_key`, `content_hash` FROM `mod_sentinel_state` ORDER BY `scope`, `item_key`')) as $row) {
+            $source = RowValue::get($row, 'source') ?? '';
+            $contexts[$source] ??= hash_init('sha256');
+            hash_update($contexts[$source], implode("\0", [RowValue::get($row, 'scope'), RowValue::get($row, 'item_key'), RowValue::get($row, 'content_hash')]) . "\n");
+        }
+        ksort($contexts);
+        return array_map(hash_final(...), $contexts);
+    }
+
+    /**
+     * The last change detected up to a point in time, or 0.
+     */
+    public function lastChangeId(string $until): int
+    {
+        $id = QueryUtils::fetchSingleValue('SELECT MAX(`id`) AS `id` FROM `mod_sentinel_change` WHERE `detected_at` <= ?', 'id', [$until]);
+        return is_numeric($id) ? (int) $id : 0;
+    }
+
+    /**
+     * Changes recorded after one, leaving out those only predicted for an upgrade.
+     *
+     * @return list<array{id: int, detected_at: string, change: Change}>
+     */
+    public function changesAfter(int $changeId): array
+    {
+        $out = [];
+        foreach (RowValue::rows(QueryUtils::fetchRecords(
+            'SELECT * FROM `mod_sentinel_change` WHERE `id` > ? AND `attribution` <> ? ORDER BY `id`',
+            [$changeId, ScanTrigger::Impact->defaultAttribution()],
+        )) as $row) {
+            $source = SourceType::tryFrom(RowValue::get($row, 'source') ?? '');
+            $kind = ChangeKind::tryFrom(RowValue::get($row, 'change_kind') ?? '');
+            if ($source === null || $kind === null) {
+                continue;
+            }
+            $fields = json_decode(RowValue::get($row, 'changed_fields') ?? '[]', true);
+            $out[] = [
+                'id' => (int) (RowValue::get($row, 'id') ?? '0'),
+                'detected_at' => RowValue::get($row, 'detected_at') ?? '',
+                'change' => new Change(
+                    $source,
+                    RowValue::get($row, 'scope') ?? '',
+                    RowValue::get($row, 'item_key') ?? '',
+                    $kind,
+                    is_array($fields) ? array_values(array_filter($fields, is_string(...))) : [],
+                    self::decodeContent(RowValue::get($row, 'before_json')),
+                    self::decodeContent(RowValue::get($row, 'after_json')),
+                ),
+            ];
         }
         return $out;
     }

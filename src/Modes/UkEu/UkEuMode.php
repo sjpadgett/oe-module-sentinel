@@ -20,11 +20,14 @@ use OpenEMR\Common\Database\QueryUtils;
 use OpenEMR\Core\OEGlobalsBag;
 use OpenEMR\Modules\Sentinel\Domain\FindingState;
 use OpenEMR\Modules\Sentinel\Domain\ModeId;
+use OpenEMR\Modules\Sentinel\Domain\Severity;
 use OpenEMR\Modules\Sentinel\Modes\ModeInterface;
 use OpenEMR\Modules\Sentinel\Modes\Readiness\CheckMethod;
 use OpenEMR\Modules\Sentinel\Modes\Readiness\CheckResult;
 use OpenEMR\Modules\Sentinel\Modes\Readiness\CheckStatus;
 use OpenEMR\Modules\Sentinel\Modes\Readiness\ReadinessCheck;
+use OpenEMR\Modules\Sentinel\Reports\ReportCurrency;
+use OpenEMR\Modules\Sentinel\Scan\ScanHealth;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\RowValue;
 use OpenEMR\Modules\Sentinel\Settings\SettingsRepository;
 use Psr\Clock\ClockInterface;
@@ -36,7 +39,8 @@ final readonly class UkEuMode implements ModeInterface
         private OEGlobalsBag $globals,
         private ClockInterface $clock,
         private string $projectDir,
-        private string $openemrVersion,
+        private ReportCurrency $currency,
+        private ScanHealth $health,
     ) {
     }
 
@@ -55,8 +59,10 @@ final readonly class UkEuMode implements ModeInterface
         return [
             new ReadinessCheck('CS-01', 'Clinical safety', 'A Clinical Safety Officer is named, with professional registration', 'Sentinel settings', CheckMethod::Auto, $this->csoNamed(...)),
             new ReadinessCheck('CS-02', 'Clinical safety', 'No open findings rated 4-5, and none overdue', 'Sentinel findings', CheckMethod::Auto, $this->noUnacceptableOpen(...)),
-            new ReadinessCheck('CS-03', 'Clinical safety', 'The installed version has a signed safety change report', 'Signed Sentinel reports', CheckMethod::Auto, $this->signedReportForVersion(...)),
+            new ReadinessCheck('CS-03', 'Clinical safety', 'A signed safety change report covers the installed system as it is now', 'Signed Sentinel reports, and the changes recorded since', CheckMethod::Auto, $this->currency->check(...)),
             new ReadinessCheck('CS-04', 'Clinical safety', 'Clinical risk management plan on file', 'Attestation', CheckMethod::Attest, static fn (): CheckResult => new CheckResult(CheckStatus::NotChecked, '')),
+            new ReadinessCheck('CS-05', 'Clinical safety', 'Every finding has been assessed', 'Sentinel findings', CheckMethod::Auto, $this->nothingUnassessed(...)),
+            new ReadinessCheck('CS-06', 'Clinical safety', 'Scans are running and every rule pack is approved', 'Scan history and rule pack approvals', CheckMethod::Auto, $this->scanningCurrent(...)),
             new ReadinessCheck('DP-01', 'Data protection', 'Audit logging on and break-glass logging forced', 'Settings enable_auditlog, gbl_force_log_breakglass', CheckMethod::Auto, $this->auditLogging(...)),
             new ReadinessCheck('DP-02', 'Data protection', 'DPIA, lawful basis and retention policy recorded', 'Attestation (no OpenEMR feature yet)', CheckMethod::Attest, static fn (): CheckResult => new CheckResult(CheckStatus::NotChecked, '')),
             new ReadinessCheck('SEC-01', 'Technical security', 'Active users are enrolled in multi-factor authentication', 'MFA registrations of active users', CheckMethod::Auto, $this->mfaCoverage(...)),
@@ -101,19 +107,51 @@ final readonly class UkEuMode implements ModeInterface
         if ($unacceptable > 0) {
             return new CheckResult(CheckStatus::Gap, $detail);
         }
-        return new CheckResult($overdue > 0 ? CheckStatus::Partial : CheckStatus::Met, $detail);
+        return $overdue > 0 ? new CheckResult(CheckStatus::Partial, $detail) : $this->metIfScanning($detail);
     }
 
-    private function signedReportForVersion(): CheckResult
+    /**
+     * A new finding has no rating until someone assesses it, so CS-02 alone cannot show it.
+     */
+    private function nothingUnassessed(): CheckResult
     {
-        $rows = RowValue::rows(QueryUtils::fetchRecords(
-            'SELECT `signed_at` FROM `mod_sentinel_report` WHERE `kind` = ? AND `openemr_version` = ? ORDER BY `id` DESC LIMIT 1',
-            ['safety_change', $this->openemrVersion],
-        ));
-        if ($rows === []) {
-            return new CheckResult(CheckStatus::Gap, 'No signed safety change report for OpenEMR ' . $this->openemrVersion . '.');
+        $unassessed = 0;
+        $serious = 0;
+        foreach (RowValue::rows(QueryUtils::fetchRecords(
+            'SELECT `suggested_severity`, COUNT(*) AS `n` FROM `mod_sentinel_finding` WHERE `state` = ? GROUP BY `suggested_severity`',
+            [FindingState::Open->value],
+        )) as $row) {
+            $n = (int) (RowValue::get($row, 'n') ?? '0');
+            $unassessed += $n;
+            if (in_array(RowValue::get($row, 'suggested_severity'), [Severity::Major->value, Severity::Catastrophic->value], true)) {
+                $serious += $n;
+            }
         }
-        return new CheckResult(CheckStatus::Met, 'Signed ' . (RowValue::get($rows[0], 'signed_at') ?? '') . ' for OpenEMR ' . $this->openemrVersion . '.');
+        $detail = sprintf('%d finding(s) not yet assessed, %d of them with a suggested severity of major or worse.', $unassessed, $serious);
+        return match (true) {
+            $serious > 0 => new CheckResult(CheckStatus::Gap, $detail),
+            $unassessed > 0 => new CheckResult(CheckStatus::Partial, $detail),
+            default => $this->metIfScanning($detail),
+        };
+    }
+
+    private function scanningCurrent(): CheckResult
+    {
+        $problems = $this->health->problems(ModeId::UkEu);
+        return $problems === []
+            ? new CheckResult(CheckStatus::Met, sprintf('A full scan completed in the last %d hours and every rule pack is approved.', ScanHealth::MAX_AGE_HOURS))
+            : new CheckResult(CheckStatus::Gap, implode(' ', $problems));
+    }
+
+    /**
+     * No findings means nothing is wrong only while scanning works.
+     */
+    private function metIfScanning(string $detail): CheckResult
+    {
+        $problems = $this->health->problems(ModeId::UkEu);
+        return $problems === []
+            ? new CheckResult(CheckStatus::Met, $detail)
+            : new CheckResult(CheckStatus::NotChecked, $detail . ' This cannot be relied on: ' . implode(' ', $problems));
     }
 
     private function auditLogging(): CheckResult

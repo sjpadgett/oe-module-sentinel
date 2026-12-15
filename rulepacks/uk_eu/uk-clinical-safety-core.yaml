@@ -3,9 +3,12 @@
 #
 # Draft starting set for clinical review. A CSO must approve this pack before
 # any rule in it raises findings, and must approve it again after any edit.
+#
+# A rule with to_value also checks the installed setting on every full scan, so a
+# check that was already off when Sentinel was installed is raised too.
 pack:
   name: uk-clinical-safety-core
-  version: 3
+  version: 4
   mode: uk_eu
   title: Results, decision support, exchange and identity (UK & EU starter pack)
 
@@ -45,16 +48,23 @@ rules:
       hazard: "A change to vitals code alters how measurements are stored, converted or shown."
 
   - id: RES-ORDER-CODE
-    version: 1
+    version: 2
     hazard_area: results_vitals
     title: Lab order or result handling code changed
     watch:
       source: file
       targets:
-        - interface/orders/receive_hl7_results.inc.php
-        - interface/orders/gen_hl7_order.inc.php
-        - interface/orders/single_order_results.inc.php
-        - interface/orders/orders_results.php
+        - interface/orders/
+        - interface/procedure_tools/          # LabCorp, Quest and universal HL7 order generators
+        - interface/forms/procedure_order/
+        - interface/main/messages/lab_results_messages.php
+        - controllers/C_Hl7.class.php
+        - library/classes/class.Handler_HL7v2.php
+        - library/classes/class.Parser_HL7v2.php
+        - library/lab.inc.php
+        - src/Services/LabDocumentQuery.php
+        - src/Services/Observation            # ObservationService and ObservationFormIds
+        - src/Services/Procedure              # order, provider and relationship services
     suggest:
       severity: considerable
       hazard: "A result is filed against the wrong patient or order, loses its abnormal flag, or an order reaches the lab with wrong details."
@@ -78,20 +88,29 @@ rules:
       hazard: "Rules still run but their reminders are no longer shown on the patient summary, so a due screening or overdue monitoring is missed."
 
   - id: CDS-RULE
-    version: 1
+    version: 2
     hazard_area: decision_support
     title: Clinical decision rule changed
     watch: { source: clinical_rule }
-    fields: [active_alert_flag, passive_alert_flag, patient_reminder_flag, targets, actions]
+    fields: [active_alert_flag, passive_alert_flag, patient_reminder_flag, targets, actions, filters, reminders]
     suggest:
       severity: significant
-      hazard: "A rule's targets, actions or alert flags changed, so a reminder fires for the wrong patients or not at all."
+      hazard: "A rule's eligibility filters (such as age or sex), targets, actions, reminder intervals or alert flags changed, so a reminder fires for the wrong patients or not at all."
 
   - id: CDS-CODE
-    version: 1
+    version: 2
     hazard_area: decision_support
     title: Decision support engine changed
-    watch: { source: file, targets: [library/clinical_rules.php, src/ClinicalDecisionRules/] }
+    watch:
+      source: file
+      targets:
+        - library/clinical_rules.php
+        - library/reminders.php
+        - library/classes/rulesets/
+        - interface/patient_file/reminder/
+        - interface/super/rules/
+        - src/ClinicalDecisionRules/
+        - src/Services/DecisionSupportInterventionService.php
     suggest:
       severity: considerable
       hazard: "A change to the rules engine alters which patients receive which reminders."
@@ -176,3 +195,132 @@ rules:
     suggest:
       severity: minor
       hazard: "A new terminology release changes or retires codes that lists, rules or exchange depend on."
+
+  - id: FORM-QUESTIONNAIRE-CODE
+    version: 1
+    hazard_area: assessments
+    title: Questionnaire code changed
+    watch:
+      source: file
+      targets:
+        - interface/forms/questionnaire_assessments/
+        - interface/super/manage_questionnaire_availability.php
+        - src/Common/Forms/FormQuestionnaireAssessment.php
+        - src/Common/Forms/QuestionnaireDocumentForm.php
+        - src/Controllers/Interface/Super/Questionnaire
+        - src/Services/InvalidQuestionnaireResponseException.php
+        - src/Services/NativeQuestionnaireResponseProcessor.php
+        - src/Services/PatientReview/FhirWrite/Questionnaire
+        - src/Services/Questionnaire          # the directory and the Questionnaire* services
+    suggest:
+      severity: considerable
+      hazard: "A questionnaire is offered to the wrong patients, scored or saved wrongly, or an answer is lost, so an assessment is incomplete or misleading."
+
+  - id: PORTAL-CODE
+    version: 1
+    hazard_area: patient_portal
+    title: Patient portal code changed
+    watch:
+      source: file
+      targets:
+        - portal/
+        - src/Portal/
+        - src/Services/PatientPortalService.php
+        - src/Services/PortalDocuments/
+        - src/Services/PortalMessagingSender.php
+        - src/Services/PortalProfile/
+        - templates/portal/
+    suggest:
+      severity: significant
+      hazard: "A patient sees wrong or incomplete results or medicines, or what they enter (a message, form or change) does not reach a clinician."
+
+  - id: DATA-MIGRATION
+    version: 1
+    hazard_area: data_integrity
+    title: Database script changed
+    watch:
+      source: file
+      targets: [sql/]
+      exclude: [sql/example_patient_data.sql, sql/example_patient_users.sql]
+    suggest:
+      severity: considerable
+      hazard: "A database script changes, converts or drops stored clinical data or coded lists, so records read differently after it runs."
+
+  - id: MOD-CUSTOM
+    version: 1
+    hazard_area: modules
+    title: Custom module in use or changed
+    # "where" limits this to modules that are enabled now or were before the change.
+    # "existing: present" raises each enabled module once, so it is assessed before
+    # the installation is relied on. Its sign-off is the local deployment approval.
+    watch:
+      source: module
+      where: { enabled: "1" }
+      existing: present
+    fields: [enabled, version, code]
+    suggest:
+      severity: considerable
+      hazard: "A module reads, writes or displays clinical data outside the core code's review (for example electronic prescribing), so it can introduce a hazard the safety case does not cover."
+
+  - id: CODE-UNCLASSIFIED
+    version: 1
+    hazard_area: unclassified
+    title: Code no other rule covers changed
+    # "fallback" applies only when no other rule of this mode matches. Findings are
+    # grouped by the most specific target below, not raised per file. If a change
+    # has no clinical impact, record why with "Not a hazard".
+    # "exclude" lists what is judged to have no direct clinical role. Review it
+    # when approving this pack.
+    watch:
+      source: file
+      fallback: true
+      targets:
+        - apis/
+        - ccdaservice/
+        - controllers/
+        - interface/
+        - interface/forms/
+        - interface/main/
+        - interface/modules/
+        - interface/patient_file/
+        - library/
+        - library/ajax/
+        - library/classes/
+        - oauth2/
+        - src/
+        - src/FHIR/
+        - src/RestControllers/
+        - src/Services/
+        - templates/
+      exclude:
+        - interface/billing/
+        - interface/fax/
+        - interface/language/
+        - interface/login/
+        - interface/logview/
+        - interface/pic/
+        - interface/product_registration/
+        - interface/themes/
+        - library/edihistory/
+        - library/fonts/
+        - library/MedEx/
+        - library/smarty/
+        - library/classes/fpdf/
+        - library/classes/smtp/
+        - library/classes/thumbnail/
+        - src/Billing/
+        - src/DemoSeed/
+        - src/Menu/
+        - src/OeUI/
+        - src/PaymentProcessing/
+        - src/Services/ProductRegistrationService.php
+        - src/Tabs/
+        - src/Telemetry/
+        - src/USPS/
+        - templates/billing/
+        - templates/login/
+        - templates/payments/
+        - templates/product_registration/
+    suggest:
+      severity: significant
+      hazard: "Code whose clinical role has not been classified changed, so a new or altered hazard could go unreviewed."

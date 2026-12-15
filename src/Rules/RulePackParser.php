@@ -88,13 +88,13 @@ final class RulePackParser
         $when = [];
         foreach (self::stringList($raw, 'when') as $kind) {
             $changeKind = ChangeKind::tryFrom($kind);
-            if ($changeKind === null) {
+            if ($changeKind === null || $changeKind === ChangeKind::Existing) {
                 throw new RulePackException('Unknown change kind "' . $kind . '" in ' . basename($file));
             }
             $when[] = $changeKind;
         }
         if ($when === []) {
-            $when = ChangeKind::cases();
+            $when = ChangeKind::differences();
         }
         $modes = [];
         $rawModes = $raw['modes'] ?? [];
@@ -110,6 +110,7 @@ final class RulePackParser
             }
         }
         $toValue = $watch['to_value'] ?? null;
+        $existing = self::existingCheck($watch, $source, is_scalar($toValue), $file);
         return new Rule(
             self::string($raw, 'id', $file),
             self::int($raw, 'version', $file),
@@ -124,7 +125,36 @@ final class RulePackParser
             self::string($suggest, 'hazard', $file),
             ($raw['reopen'] ?? true) !== false,
             $modes,
+            self::stringList($watch, 'exclude'),
+            self::stringMap($watch, 'where', $file),
+            ($watch['fallback'] ?? false) === true,
+            $existing,
         );
+    }
+
+    /**
+     * A rule that names a setting's unsafe value also judges the installed value,
+     * unless it says otherwise; other rules do so only when they ask to.
+     *
+     * @param array<mixed> $watch
+     */
+    private static function existingCheck(array $watch, SourceType $source, bool $hasToValue, string $file): ?ExistingCheck
+    {
+        $raw = $watch['existing'] ?? null;
+        if ($raw === null) {
+            return $hasToValue && $source === SourceType::GlobalSetting ? ExistingCheck::Value : null;
+        }
+        $check = is_string($raw) ? ExistingCheck::tryFrom($raw) : null;
+        $valid = match ($check) {
+            ExistingCheck::Value => $hasToValue && $source === SourceType::GlobalSetting,
+            ExistingCheck::SharedCode => $source === SourceType::ListOption,
+            ExistingCheck::Present => $source !== SourceType::File,
+            null => false,
+        };
+        if (!$valid) {
+            throw new RulePackException('The "existing" check does not fit its watch source in ' . basename($file));
+        }
+        return $check;
     }
 
     /**
@@ -162,6 +192,26 @@ final class RulePackParser
             throw new RulePackException('"' . $key . '" must be a whole number in ' . basename($file));
         }
         return $value;
+    }
+
+    /**
+     * @param array<mixed> $data
+     * @return array<string, string>
+     */
+    private static function stringMap(array $data, string $key, string $file): array
+    {
+        $value = $data[$key] ?? [];
+        if (!is_array($value)) {
+            throw new RulePackException('"' . $key . '" must be a mapping in ' . basename($file));
+        }
+        $out = [];
+        foreach ($value as $field => $wanted) {
+            if (!is_string($field) || !is_scalar($wanted)) {
+                throw new RulePackException('"' . $key . '" must map field names to values in ' . basename($file));
+            }
+            $out[$field] = (string) $wanted;
+        }
+        return $out;
     }
 
     /**

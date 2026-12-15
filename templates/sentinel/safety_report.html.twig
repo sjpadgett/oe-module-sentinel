@@ -78,6 +78,18 @@
     <tr><th>#</th><th>{{ "Started"|xlt }}</th><th>{{ "Trigger"|xlt }}</th><th>{{ "Version"|xlt }}</th><th>{{ "Changes"|xlt }}</th><th>{{ "Findings"|xlt }}</th><th>{{ "Status"|xlt }}</th></tr>
     {% for s in scans %}<tr><td>{{ s.id|text }}</td><td>{{ s.started_at|text }}</td><td>{{ s.trigger_kind|text }}</td><td>{{ s.openemr_version|text }}</td><td>{{ s.changes_found|text }}</td><td>{{ s.findings_raised|text }}</td><td>{{ s.status|text }}</td></tr>{% endfor %}
 </table>
+
+<h2>4. {{ "System covered"|xlt }}</h2>
+{% if snapshot %}
+<p>{{ "This report covers changes up to number"|xlt }} {{ snapshot.lastChangeId|text }}. {{ "A later clinically relevant change means it no longer describes the installed system."|xlt }}</p>
+<table>
+    <tr><th>{{ "Watched source or rule pack"|xlt }}</th><th>{{ "Fingerprint (SHA-256)"|xlt }}</th></tr>
+    {% for source, hash in snapshot.fingerprints %}<tr><td>{{ source|text }}</td><td>{{ hash|text }}</td></tr>{% endfor %}
+    {% for pack, hash in snapshot.packs %}<tr><td>{{ pack|text }}</td><td>{{ hash|text }}</td></tr>{% endfor %}
+</table>
+{% else %}
+<p>{{ "No scan has completed, so the system covered is not recorded. This report cannot be signed yet."|xlt }}</p>
+{% endif %}
 <p class="meta">{{ "Sentinel provides evidence for the Clinical Safety Officer. It does not decide whether a change is safe, and does not by itself make an organisation compliant with DCB0129 or DCB0160."|xlt }}</p>
 </body>
 </html>

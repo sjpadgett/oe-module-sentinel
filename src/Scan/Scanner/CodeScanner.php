@@ -27,7 +27,7 @@ final readonly class CodeScanner implements ScannerInterface
 
     private const EXCLUDED_PREFIXES = ['interface/modules/custom_modules/'];
 
-    private const EXTENSIONS = ['php', 'twig', 'html', 'tpl', 'js', 'sql', 'xml', 'json', 'inc'];
+    public const EXTENSIONS = ['php', 'twig', 'html', 'tpl', 'js', 'sql', 'xml', 'json', 'inc'];
 
     public function __construct(private string $projectDir)
     {
@@ -42,7 +42,7 @@ final readonly class CodeScanner implements ScannerInterface
     {
         $root = rtrim(str_replace('\\', '/', $this->projectDir), '/');
         foreach (self::DIRECTORIES as $dir) {
-            foreach (self::walk($root, $dir) as $relative) {
+            foreach (self::walk($root, $dir, self::EXCLUDED_PREFIXES) as $relative) {
                 if (!in_array(strtolower(pathinfo($relative, PATHINFO_EXTENSION)), self::EXTENSIONS, true)) {
                     continue;
                 }
@@ -63,11 +63,12 @@ final readonly class CodeScanner implements ScannerInterface
      * network and container bind mounts (seen on Docker Desktop for Windows).
      * Symbolic links to directories are not followed.
      *
+     * @param list<string> $excluded path prefixes to leave out
      * @return \Generator<string>
      */
-    private static function walk(string $root, string $relativeDir): \Generator
+    public static function walk(string $root, string $relativeDir, array $excluded): \Generator
     {
-        if (self::isExcluded($relativeDir . '/')) {
+        if (self::startsWithAny($relativeDir . '/', $excluded)) {
             return;
         }
         $entries = is_dir($root . '/' . $relativeDir) ? scandir($root . '/' . $relativeDir) : false;
@@ -82,9 +83,9 @@ final readonly class CodeScanner implements ScannerInterface
             $path = $root . '/' . $relative;
             if (is_dir($path)) {
                 if (!is_link($path)) {
-                    yield from self::walk($root, $relative);
+                    yield from self::walk($root, $relative, $excluded);
                 }
-            } elseif (is_file($path) && !self::isExcluded($relative)) {
+            } elseif (is_file($path) && !self::startsWithAny($relative, $excluded)) {
                 yield $relative;
             }
         }
@@ -92,8 +93,16 @@ final readonly class CodeScanner implements ScannerInterface
 
     public static function isExcluded(string $relativePath): bool
     {
-        foreach (self::EXCLUDED_PREFIXES as $prefix) {
-            if (str_starts_with($relativePath, $prefix)) {
+        return self::startsWithAny($relativePath, self::EXCLUDED_PREFIXES);
+    }
+
+    /**
+     * @param list<string> $prefixes
+     */
+    private static function startsWithAny(string $path, array $prefixes): bool
+    {
+        foreach ($prefixes as $prefix) {
+            if (str_starts_with($path, $prefix)) {
                 return true;
             }
         }

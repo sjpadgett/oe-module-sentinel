@@ -19,4 +19,16 @@ enum ChangeKind: string
     case Added = 'added';
     case Removed = 'removed';
     case Modified = 'modified';
+    /** Not a change: a condition already present in the installed system (see ExistingConditions). */
+    case Existing = 'existing';
+
+    /**
+     * Kinds that describe a difference between two scans, the ones a rule's "when" may name.
+     *
+     * @return list<self>
+     */
+    public static function differences(): array
+    {
+        return [self::Added, self::Removed, self::Modified];
+    }
 }

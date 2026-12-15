@@ -42,10 +42,12 @@ final readonly class ImpactHit
 
     /**
      * Whether the change names one item exactly, so a finding can be raised for it now.
+     * A fallback rule files its findings by directory, so one prediction could not be
+     * confirmed file by file; those are left to the scan after the upgrade.
      */
     public function exact(): bool
     {
-        return $this->change->key !== self::ANY_ITEM && !str_ends_with($this->change->key, '/' . self::ANY_ITEM);
+        return !$this->rule->fallback && $this->change->key !== self::ANY_ITEM && !str_ends_with($this->change->key, '/' . self::ANY_ITEM);
     }
 
     /**

@@ -26,10 +26,13 @@ use OpenEMR\Modules\Sentinel\Domain\ScanTrigger;
 use OpenEMR\Modules\Sentinel\Realtime\SaveTarget;
 use OpenEMR\Modules\Sentinel\Rules\RuleMatcher;
 use OpenEMR\Modules\Sentinel\Rules\RulePackRepository;
+use OpenEMR\Modules\Sentinel\Scan\Scanner\CodeScanner;
 use OpenEMR\Modules\Sentinel\Settings\SettingsRepository;
 use OpenEMR\Modules\Sentinel\State\Differ;
 use OpenEMR\Modules\Sentinel\State\ScanSummary;
 use OpenEMR\Modules\Sentinel\State\StateRepository;
+use OpenEMR\Modules\Sentinel\Upgrade\ManifestException;
+use OpenEMR\Modules\Sentinel\Upgrade\ManifestStore;
 use OpenEMR\Modules\Sentinel\Workflow\FindingService;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
@@ -53,6 +56,8 @@ final readonly class ScanService
         private ClockInterface $clock,
         private LoggerInterface $logger,
         private string $openemrVersion,
+        private ExistingConditions $existing,
+        private ManifestStore $manifests,
     ) {
     }
 
@@ -157,6 +162,7 @@ final readonly class ScanService
         $scanId = $this->state->startScan($trigger, $this->openemrVersion, $this->clock->now());
         $summary = new ScanSummary();
         $covered = [];
+        $current = [];
 
         try {
             foreach ($this->scanners as $scanner) {
@@ -165,6 +171,7 @@ final readonly class ScanService
                     $byScope[$item->scope][$item->key] = $item;
                     $summary->itemsScanned++;
                 }
+                $current += $byScope;
                 foreach ($scanner->scopes($watch) as $scope) {
                     $covered[] = $scope;
                     $after = $byScope[$scope] ?? [];
@@ -177,6 +184,7 @@ final readonly class ScanService
                 }
             }
             $this->state->markScopesInitialised($covered);
+            $this->raiseExisting($packs, $current, $scanId, $summary);
             $this->state->finishScan($scanId, $summary, 'complete', $this->clock->now());
         } catch (\Throwable $e) {
             $this->state->finishScan($scanId, $summary, 'failed', $this->clock->now());
@@ -193,12 +201,65 @@ final readonly class ScanService
     }
 
     /**
+     * Raise a finding for each unsafe condition already in the installed system.
+     *
+     * Runs on every full scan, not only the first, so a pack approved later is
+     * applied to what is already there. A condition gets one finding: once it
+     * has been reviewed, only a change raises it again.
+     *
+     * @param list<\OpenEMR\Modules\Sentinel\Rules\RulePack> $packs
+     * @param array<string, array<string, SnapshotItem>>    $current
+     */
+    private function raiseExisting(array $packs, array $current, int $scanId, ScanSummary $summary): void
+    {
+        $hits = $this->existing->assess($packs, $current);
+        $drift = $packs === [] ? null : $this->releaseDrift($current[CodeScanner::SCOPE] ?? []);
+        if ($drift !== null) {
+            $hits = [...$hits, ...$this->existing->assessFiles($packs, $drift, 'OpenEMR ' . $this->openemrVersion . ' release')];
+        }
+        $changeIds = [];
+        foreach ($hits as ['pack' => $pack, 'rule' => $rule, 'change' => $change]) {
+            if ($this->findings->known($rule, $change)) {
+                continue;
+            }
+            $now = $this->clock->now();
+            $id = $change->scope . "\n" . $change->key;
+            $changeIds[$id] ??= $this->state->recordChange($scanId, $change, null, 'existing', $now);
+            $this->findings->raiseExisting($changeIds[$id], $change, $rule, $pack, $now);
+            $summary->findingsRaised++;
+        }
+    }
+
+    /**
+     * Core files that differ from the installed release, when a manifest signed
+     * by a trusted key describes it.
+     *
+     * @param array<string, SnapshotItem> $files
+     * @return ?array{modified: list<string>, missing: list<string>, added: list<string>}
+     */
+    private function releaseDrift(array $files): ?array
+    {
+        try {
+            $manifest = $this->manifests->load($this->openemrVersion);
+        } catch (ManifestException $e) {
+            $this->logger->warning('Sentinel could not compare the installed code with its release', ['exception' => $e]);
+            return null;
+        }
+        if ($manifest === null || $manifest->signedBy === null || $files === []) {
+            return null;
+        }
+        return $manifest->compare(array_map(static fn (SnapshotItem $item): string => $item->hash, $files));
+    }
+
+    /**
      * @param array<string, SnapshotItem>                      $after
      * @param list<\OpenEMR\Modules\Sentinel\Rules\RulePack> $packs
      */
     private function processScope(string $scope, array $after, array $packs, int $scanId, ScanTrigger $trigger, ?string $since, ScanSummary $summary, ?SaveTarget $saved = null): void
     {
-        $changes = $this->differ->diff($this->state->load($scope), $after);
+        $before = $this->state->load($scope);
+        $changes = $this->differ->diff($before, $after);
+        $this->state->saveMany($this->differ->widened($before, $after), $this->clock->now());
         foreach ($changes as $change) {
             $now = $this->clock->now();
             if ($saved !== null && $saved->actorUserId !== null && $saved->covers($change->key)) {
@@ -216,11 +277,9 @@ final readonly class ScanService
                 $this->state->save($item, $now);
             }
             $summary->changesFound++;
-            foreach ($packs as $pack) {
-                foreach ($this->matcher->match($change, $pack->rules) as $rule) {
-                    if ($this->findings->raise($changeId, $change, $rule, $pack, $now, $this->openemrVersion) !== null) {
-                        $summary->findingsRaised++;
-                    }
+            foreach ($this->matcher->matchPacks($change, $packs) as ['pack' => $pack, 'rule' => $rule]) {
+                if ($this->findings->raise($changeId, $change, $rule, $pack, $now, $this->openemrVersion) !== null) {
+                    $summary->findingsRaised++;
                 }
             }
         }

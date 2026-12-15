@@ -53,7 +53,12 @@ final readonly class UpgradeImpact
         $counts = ['modified' => 0, 'added' => 0, 'removed' => 0];
         $changed = [];
         foreach ($changes as $change) {
-            $counts[$change->kind->value]++;
+            $count = match ($change->kind) {
+                ChangeKind::Added => 'added',
+                ChangeKind::Removed => 'removed',
+                ChangeKind::Modified, ChangeKind::Existing => 'modified',
+            };
+            $counts[$count]++;
             $changed[$change->key] = true;
         }
 
@@ -183,10 +188,14 @@ final readonly class UpgradeImpact
             case 'clinical_rules':
             case 'rule_action':
             case 'rule_target':
-                $all = [...ClinicalRulesScanner::COLUMNS, 'targets', 'actions'];
+            case 'rule_filter':
+            case 'rule_reminder':
+                $all = [...ClinicalRulesScanner::COLUMNS, 'targets', 'actions', 'filters', 'reminders'];
                 $fields = match ($touch->table) {
                     'rule_action' => ['actions'],
                     'rule_target' => ['targets'],
+                    'rule_filter' => ['filters'],
+                    'rule_reminder' => ['reminders'],
                     default => $touch->kind === ChangeKind::Modified ? $touch->fields : $all,
                 };
                 foreach ($touch->key('id') as $id) {
@@ -223,11 +232,9 @@ final readonly class UpgradeImpact
     private function hitsFor(Change $change, string $script, array $packs, \DateTimeImmutable $now): array
     {
         $hits = [];
-        foreach ($packs as $pack) {
-            foreach ($this->matcher->match($change, $pack->rules) as $rule) {
-                $criteria = $this->policies->for($pack->mode)->annotate($rule, $change, $now)['criteria'] ?? [];
-                $hits[] = new ImpactHit($pack, $rule, $change, $script, is_array($criteria) ? array_values(array_filter($criteria, is_string(...))) : []);
-            }
+        foreach ($this->matcher->matchPacks($change, $packs) as ['pack' => $pack, 'rule' => $rule]) {
+            $criteria = $this->policies->for($pack->mode)->annotate($rule, $change, $now)['criteria'] ?? [];
+            $hits[] = new ImpactHit($pack, $rule, $change, $script, is_array($criteria) ? array_values(array_filter($criteria, is_string(...))) : []);
         }
         return $hits;
     }

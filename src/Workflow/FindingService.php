@@ -54,11 +54,13 @@ final readonly class FindingService
         if ($prediction !== null) {
             return $this->checkPrediction($prediction, $changeId, $change, $rule, $pack, $now);
         }
-        $latest = $this->findings->latestFor($rule->id, $change->source, $change->key);
+        $key = $rule->findingKey($change);
+        $latest = $this->findings->latestFor($rule->id, $change->source, $key);
         if ($latest !== null && !$latest->state->isClosed()) {
             $this->findings->appendEvent($latest->id, $latest->state, $latest->state, null, $now, [
                 'event' => 'changed_again',
                 'change_id' => $changeId,
+                'item' => $change->key,
                 'change_kind' => $change->kind->value,
                 'changed_fields' => $change->changedFields,
             ]);
@@ -68,6 +70,22 @@ final readonly class FindingService
             return null;
         }
         return $this->insertFinding($changeId, $change, $rule, $pack, $now, $latest?->id, [], ['event' => 'raised']);
+    }
+
+    /**
+     * Whether a rule already has a finding for this item, in any state.
+     */
+    public function known(Rule $rule, Change $change): bool
+    {
+        return $this->findings->latestFor($rule->id, $change->source, $rule->findingKey($change)) !== null;
+    }
+
+    /**
+     * Raise a finding for a condition that was already in the installed system.
+     */
+    public function raiseExisting(int $changeId, Change $change, Rule $rule, RulePack $pack, \DateTimeImmutable $now): int
+    {
+        return $this->insertFinding($changeId, $change, $rule, $pack, $now, null, [], ['event' => 'existing_condition']);
     }
 
     /**
@@ -150,6 +168,7 @@ final readonly class FindingService
     private function insertFinding(int $changeId, Change $change, Rule $rule, RulePack $pack, \DateTimeImmutable $now, ?int $reopens, array $extraColumns, array $event): int
     {
         $modeData = $this->policies->for($pack->mode)->annotate($rule, $change, $now);
+        $key = $rule->findingKey($change);
         $id = $this->findings->insert([
             'change_id' => $changeId,
             'reopens_finding_id' => $reopens,
@@ -159,8 +178,8 @@ final readonly class FindingService
             'rule_version' => $rule->version,
             'hazard_area' => $rule->hazardArea,
             'source' => $change->source->value,
-            'item_key' => $change->key,
-            'title' => mb_substr($rule->title . ': ' . $change->key, 0, 255),
+            'item_key' => $key,
+            'title' => mb_substr($rule->title . ': ' . $key, 0, 255),
             'state' => FindingState::Open->value,
             'suggested_severity' => $rule->suggestedSeverity->value,
             'hazard' => $rule->suggestedHazard,
@@ -175,6 +194,7 @@ final readonly class FindingService
             'rulepack' => $pack->name . ' v' . $pack->version,
             'rule' => $rule->id . ' v' . $rule->version,
             'change_id' => $changeId,
+            'item' => $change->key,
             'change_kind' => $change->kind->value,
             'changed_fields' => $change->changedFields,
             'suggested_severity' => $rule->suggestedSeverity->value,
@@ -194,7 +214,7 @@ final readonly class FindingService
         if ($finding === null) {
             return;
         }
-        $taskUuid = $this->notifier->raised($id, $rule->title . ': ' . $change->key, $rule->suggestedSeverity, $finding->dueAt);
+        $taskUuid = $this->notifier->raised($id, $rule->title . ': ' . $rule->findingKey($change), $rule->suggestedSeverity, $finding->dueAt);
         if ($taskUuid !== null) {
             $this->findings->appendEvent($id, $finding->state, $finding->state, null, $now, ['event' => 'task_opened', 'task_uuid' => $taskUuid]);
         }

@@ -4,7 +4,7 @@
 # any rule in it raises findings, and must approve it again after any edit.
 pack:
   name: uk-medicines-allergies
-  version: 3
+  version: 4
   mode: uk_eu
   title: Medicines and allergies (UK & EU starter pack)
 
@@ -51,8 +51,19 @@ rules:
       severity: considerable
       hazard: "A dose form is shown or coded differently (for example a tablet coded as a suspension), so the wrong formulation is dispensed or sent."
 
+  - id: MED-SHARED-CODE
+    version: 1
+    hazard_area: medicines
+    title: Medication options share one code
+    # Checks the list as it stands on every full scan; changes are covered by the
+    # rules above. Some sharing is harmless (By Mouth and Per Oris); record why.
+    watch: { source: list, targets: [drug_route, drug_units, drug_interval, drug_form], existing: shared_code }
+    suggest:
+      severity: considerable
+      hazard: "Two options with different meanings are sent as the same code (for example an eye route coded as intravenous), so the receiving system shows or dispenses the wrong one."
+
   - id: MED-CODE
-    version: 2
+    version: 3
     hazard_area: medicines
     title: Prescribing or dispensing code changed
     watch:
@@ -61,9 +72,13 @@ rules:
         - interface/drugs/
         - controllers/C_Prescription.class.php
         - library/classes/Prescription.class.php
+        - src/Pharmacy/
+        - src/Rx/
         - src/Services/PrescriptionService.php
+        - src/Services/DrugSalesService.php
         - src/Services/DrugService.php
         - src/Services/MedicationPatientIssueService.php
+        - templates/prescription/
     suggest:
       severity: considerable
       hazard: "A change to prescribing or dispensing code alters what is recorded, displayed or sent for a medicine."
@@ -127,12 +142,15 @@ rules:
       hazard: "An allergen is renamed or recoded, so allergy checking or exchange no longer recognises it."
 
   - id: ALG-CODE
-    version: 1
+    version: 2
     hazard_area: allergies
     title: Allergy handling code changed
     watch:
       source: file
       targets:
+        - interface/patient_file/reminder/active_reminder_popup.php   # shows the allergy warning
+        - interface/patient_file/summary/add_edit_issue.php
+        - src/RestControllers/AllergyIntoleranceRestController.php
         - src/Services/AllergyIntoleranceService.php
         - src/Services/FHIR/FhirAllergyIntoleranceService.php
     suggest:

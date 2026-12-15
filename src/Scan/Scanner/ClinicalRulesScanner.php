@@ -41,13 +41,59 @@ final class ClinicalRulesScanner implements ScannerInterface
         ));
         $targets = $this->hashedByRule('SELECT * FROM `rule_target` ORDER BY `id`, `group_id`, `method`, `value`');
         $actions = $this->hashedByRule('SELECT * FROM `rule_action` ORDER BY `id`, `group_id`, `category`, `item`');
+        // Who a rule applies to, and when it falls due. Kept as text so a reviewer sees what changed.
+        $filters = $this->describedByRule(
+            'SELECT `id`, `include_flag`, `required_flag`, `method`, `method_detail`, `value` FROM `rule_filter` ORDER BY `id`, `method`, `method_detail`, `value`, `include_flag`, `required_flag`',
+            self::describeFilter(...),
+        );
+        $reminders = $this->describedByRule(
+            'SELECT `id`, `method`, `method_detail`, `value` FROM `rule_reminder` ORDER BY `id`, `method`, `method_detail`, `value`',
+            static fn (array $row): string => self::joined($row, ['method', 'method_detail', 'value']),
+        );
         foreach ($rules as $row) {
             $id = RowValue::get($row, 'id') ?? '';
             $content = RowValue::pick($row, self::COLUMNS);
             $content['targets'] = $targets[$id] ?? null;
             $content['actions'] = $actions[$id] ?? null;
+            $content['filters'] = $filters[$id] ?? null;
+            $content['reminders'] = $reminders[$id] ?? null;
             yield SnapshotItem::fromContent(SourceType::ClinicalRule, self::SCOPE, $id, $content);
         }
+    }
+
+    /**
+     * @param array<mixed> $row
+     */
+    public static function describeFilter(array $row): string
+    {
+        return (RowValue::get($row, 'include_flag') === '1' ? 'include' : 'exclude')
+            . (RowValue::get($row, 'required_flag') === '1' ? ', required: ' : ', optional: ')
+            . self::joined($row, ['method', 'method_detail', 'value']);
+    }
+
+    /**
+     * @param array<mixed> $row
+     * @param list<string> $columns
+     */
+    private static function joined(array $row, array $columns): string
+    {
+        return implode(' ', array_filter(RowValue::pick($row, $columns), static fn (?string $v): bool => $v !== null && $v !== ''));
+    }
+
+    /**
+     * The rows of each rule, one line per row.
+     *
+     * @param \Closure(array<mixed>): string $describe
+     * @return array<string, string>
+     */
+    private function describedByRule(string $sql, \Closure $describe): array
+    {
+        $out = [];
+        foreach (RowValue::rows(QueryUtils::fetchRecords($sql)) as $row) {
+            $id = RowValue::get($row, 'id') ?? '';
+            $out[$id] = (isset($out[$id]) ? $out[$id] . "\n" : '') . $describe($row);
+        }
+        return $out;
     }
 
     /**

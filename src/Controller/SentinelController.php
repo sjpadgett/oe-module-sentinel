@@ -35,6 +35,7 @@ use OpenEMR\Modules\Sentinel\Modes\UsOnc\OncReport;
 use OpenEMR\Modules\Sentinel\Modes\UsOnc\TestOutcome;
 use OpenEMR\Modules\Sentinel\Modes\UsOnc\TestTool;
 use OpenEMR\Modules\Sentinel\Realtime\SaveEventListener;
+use OpenEMR\Modules\Sentinel\Reports\SafetySnapshot;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\RowValue;
 use OpenEMR\Modules\Sentinel\Upgrade\ManifestException;
 use OpenEMR\Modules\Sentinel\Upgrade\ManifestStore;
@@ -542,7 +543,7 @@ final readonly class SentinelController
             return $this->upgrades($target, [$e->getMessage()]);
         }
         return $this->upgrades($target, [sprintf(
-            '%d pre-upgrade findings raised, %d already open. %d hits name a whole list or layout and are checked after the upgrade.',
+            '%d pre-upgrade findings raised, %d already open. %d hits name a whole list, layout or code directory and are checked after the upgrade.',
             $counts['created'],
             $counts['existing'],
             $counts['broad'],
@@ -595,11 +596,10 @@ final readonly class SentinelController
         if ($period === null) {
             return $this->reportsPage(['Choose a valid period.']);
         }
-        $html = $this->renderSafetyReport($period[0], $period[1]);
-        return new Response($html);
+        return new Response($this->renderSafetyReport($period[0], $period[1], $this->c->reportCurrency()->snapshot($period[1])));
     }
 
-    private function renderSafetyReport(string $from, string $to): string
+    private function renderSafetyReport(string $from, string $to, ?SafetySnapshot $snapshot): string
     {
         $findings = $this->c->findings()->createdBetween($from, $to);
         $rows = [];
@@ -611,6 +611,7 @@ final readonly class SentinelController
             'from' => $from,
             'to' => $to,
             'version' => $this->c->openemrVersion(),
+            'snapshot' => $snapshot,
             'scans' => $this->c->reports()->scans($from, $to),
             'change_counts' => $this->c->reports()->changeCounts($from, $to),
             'rows' => $rows,
@@ -674,10 +675,17 @@ final readonly class SentinelController
         if (!$this->can('signoff') || $registration === '' || !(new AuthUtils())->confirmPassword($this->username(), $password)) {
             return $this->reportsPage(['Signing a report needs sign-off permission, your registration number and your password.']);
         }
+        $snapshot = null;
+        if ($kind === 'safety_change') {
+            $snapshot = $this->c->reportCurrency()->snapshot($period[1]);
+            if ($snapshot === null) {
+                return $this->reportsPage(['Run a scan before signing, so the report can record the system it covers.']);
+            }
+        }
         $html = $kind === 'onc_change'
             ? $this->renderOncReport($period[0], $period[1])
-            : $this->renderSafetyReport($period[0], $period[1]);
-        $this->c->reports()->sign($kind, $period[0], $period[1], $this->c->openemrVersion(), hash('sha256', $html), $this->userId(), $registration, $this->c->clock()->now());
+            : $this->renderSafetyReport($period[0], $period[1], $snapshot);
+        $this->c->reports()->sign($kind, $period[0], $period[1], $this->c->openemrVersion(), hash('sha256', $html), $this->userId(), $registration, $this->c->clock()->now(), $snapshot);
         return $this->redirect('reports');
     }
 

@@ -84,6 +84,42 @@ final class FindingRepository
         return $rows === [] ? null : self::hydrate($rows[0]);
     }
 
+    public static function itemId(string $ruleId, SourceType $source, string $itemKey): string
+    {
+        return $ruleId . "\n" . $source->value . "\n" . $itemKey;
+    }
+
+    /**
+     * What has been signed off in a mode.
+     *
+     * @return array{items: array<string, string>, changes: array<int, array<string, bool>>} items: itemId() => last sign-off time;
+     *         changes: change a finding was raised for, or that confirmed a pre-upgrade finding => rule ID => whether it is signed off
+     */
+    public function reviews(ModeId $mode): array
+    {
+        $items = [];
+        $changes = [];
+        foreach (RowValue::rows(QueryUtils::fetchRecords(
+            'SELECT `change_id`, `confirmed_change_id`, `rule_id`, `source`, `item_key`, `state`, `signed_off_at` FROM `mod_sentinel_finding` WHERE `mode` = ?',
+            [$mode->value],
+        )) as $row) {
+            $closed = RowValue::get($row, 'state') === FindingState::SignedOff->value;
+            $ruleId = RowValue::get($row, 'rule_id') ?? '';
+            foreach (['change_id', 'confirmed_change_id'] as $column) {
+                $changeId = (int) (RowValue::get($row, $column) ?? '0');
+                if ($changeId > 0) {
+                    $changes[$changeId][$ruleId] = $closed;
+                }
+            }
+            $source = SourceType::tryFrom(RowValue::get($row, 'source') ?? '');
+            if ($closed && $source !== null) {
+                $id = self::itemId($ruleId, $source, RowValue::get($row, 'item_key') ?? '');
+                $items[$id] = max($items[$id] ?? '', RowValue::get($row, 'signed_off_at') ?? '');
+            }
+        }
+        return ['items' => $items, 'changes' => $changes];
+    }
+
     /**
      * A pre-upgrade finding for the same rule, item and target release that the upgrade has not confirmed yet.
      */

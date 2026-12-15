@@ -56,11 +56,27 @@ final class ReportRepository
         return $out;
     }
 
-    public function sign(string $kind, string $from, string $to, string $version, string $contentSha256, int $userId, string $registration, \DateTimeImmutable $now): int
+    public function sign(string $kind, string $from, string $to, string $version, string $contentSha256, int $userId, string $registration, \DateTimeImmutable $now, ?SafetySnapshot $snapshot = null): int
     {
         return QueryUtils::sqlInsert(
-            'INSERT INTO `mod_sentinel_report` (`kind`, `period_from`, `period_to`, `openemr_version`, `content_sha256`, `signed_by`, `signed_at`, `registration`) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-            [$kind, $from, $to, $version, $contentSha256, $userId, $now->format('Y-m-d H:i:s'), $registration],
+            'INSERT INTO `mod_sentinel_report` (`kind`, `period_from`, `period_to`, `openemr_version`, `content_sha256`, `signed_by`, `signed_at`, `registration`, `snapshot_json`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [$kind, $from, $to, $version, $contentSha256, $userId, $now->format('Y-m-d H:i:s'), $registration, $snapshot?->toJson()],
+        );
+    }
+
+    /**
+     * Signed safety change reports for an OpenEMR version, with what each covers.
+     *
+     * @return list<array{signed_at: string, snapshot: ?SafetySnapshot}>
+     */
+    public function signedSafetyReports(string $version): array
+    {
+        return array_map(
+            static fn (array $row): array => ['signed_at' => RowValue::get($row, 'signed_at') ?? '', 'snapshot' => SafetySnapshot::fromJson(RowValue::get($row, 'snapshot_json'))],
+            RowValue::rows(QueryUtils::fetchRecords(
+                'SELECT `signed_at`, `snapshot_json` FROM `mod_sentinel_report` WHERE `kind` = ? AND `openemr_version` = ? ORDER BY `id`',
+                ['safety_change', $version],
+            )),
         );
     }
 

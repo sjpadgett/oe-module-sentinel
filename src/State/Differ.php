@@ -45,12 +45,17 @@ final class Differ
             if ($old->hash === $item->hash) {
                 continue;
             }
+            $fields = self::changedFields($old->content, $item->content);
+            if ($fields === []) {
+                // Only fields Sentinel did not record before; see widened().
+                continue;
+            }
             $changes[] = new Change(
                 $item->source,
                 $item->scope,
                 $item->key,
                 ChangeKind::Modified,
-                self::changedFields($old->content, $item->content),
+                $fields,
                 $old->content,
                 $item->content,
                 $item->hash,
@@ -74,6 +79,30 @@ final class Differ
     }
 
     /**
+     * Items that differ only because this version of Sentinel records more
+     * fields than the one that stored them. They need storing again, but
+     * nothing on the site changed.
+     *
+     * @param array<string, StateEntry>   $before
+     * @param array<string, SnapshotItem> $after
+     * @return list<SnapshotItem>
+     */
+    public function widened(array $before, array $after): array
+    {
+        $out = [];
+        foreach ($after as $key => $item) {
+            $old = $before[$key] ?? null;
+            if ($old !== null && $old->hash !== $item->hash && self::changedFields($old->content, $item->content) === []) {
+                $out[] = $item;
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Fields that differ. A field the stored item does not have at all was not
+     * recorded then, so it is not a change.
+     *
      * @param ?array<string, ?string> $before
      * @param ?array<string, ?string> $after
      * @return list<string>
@@ -85,7 +114,7 @@ final class Differ
         }
         $fields = [];
         foreach (array_unique([...array_keys($before), ...array_keys($after)]) as $field) {
-            if (($before[$field] ?? null) !== ($after[$field] ?? null)) {
+            if (array_key_exists($field, $before) && $before[$field] !== ($after[$field] ?? null)) {
                 $fields[] = $field;
             }
         }

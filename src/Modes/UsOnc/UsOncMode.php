@@ -76,7 +76,7 @@ final readonly class UsOncMode implements ModeInterface
     {
         $checks = [
             new ReadinessCheck('ONC-01', 'Certified build', 'Installed core files match the certified release', 'File fingerprints against the release manifest', CheckMethod::Auto, $this->certifiedBuild(...)),
-            new ReadinessCheck('ONC-02', 'Change control', 'No open findings rated 4-5, none overdue, re-tests complete', 'US ONC findings and their re-test results', CheckMethod::Auto, $this->changeControl(...)),
+            new ReadinessCheck('ONC-02', 'Change control', 'No open findings rated 4-5, none unassessed or overdue, re-tests complete', 'US ONC findings and their re-test results', CheckMethod::Auto, $this->changeControl(...)),
             new ReadinessCheck('ONC-03', 'Terminology', 'RxNorm, SNOMED CT and ICD-10 releases are current', 'Imported terminology releases, maximum age ' . $this->settings->terminologyMaxAgeMonths() . ' months', CheckMethod::Auto, $this->terminologyCurrency(...)),
             new ReadinessCheck('ONC-04', 'Decision support (b)(11)', 'Active rules and predictive DSI apps have source attributes', 'clinical_rules attributes; dsi_source_attributes of enabled predictive apps', CheckMethod::Auto, $this->dsiAttributes(...)),
             new ReadinessCheck('ONC-05', 'Safety-enhanced design (g)(3)', 'Changes to SED-covered workflows are reviewed', 'US ONC findings flagged for SED review', CheckMethod::Auto, $this->sedReview(...)),
@@ -167,6 +167,7 @@ final readonly class UsOncMode implements ModeInterface
         $now = $this->clock->now()->format('Y-m-d H:i:s');
         $high = 0;
         $overdue = 0;
+        $unassessed = 0;
         $awaitingRetest = 0;
         foreach ($this->openFindings() as $finding) {
             if (($finding->effectiveRisk() ?? 0) >= 4) {
@@ -175,15 +176,18 @@ final readonly class UsOncMode implements ModeInterface
             if ($finding->dueAt !== null && $finding->dueAt < $now) {
                 $overdue++;
             }
+            if ($finding->state === FindingState::Open) {
+                $unassessed++;
+            }
             $data = OncFindingData::fromArray($finding->modeData);
             if ($data->impact !== null && $data->impact->needsRetest() && UsOncPolicy::retestGap($data, $this->results->forFinding($finding->id)) !== null) {
                 $awaitingRetest++;
             }
         }
-        $detail = sprintf('%d open finding(s) rated 4-5; %d overdue; %d awaiting a passing re-test.', $high, $overdue, $awaitingRetest);
+        $detail = sprintf('%d open finding(s) rated 4-5; %d not yet assessed; %d overdue; %d awaiting a passing re-test.', $high, $unassessed, $overdue, $awaitingRetest);
         return match (true) {
             $high > 0 => new CheckResult(CheckStatus::Gap, $detail),
-            $overdue > 0 || $awaitingRetest > 0 => new CheckResult(CheckStatus::Partial, $detail),
+            $unassessed > 0 || $overdue > 0 || $awaitingRetest > 0 => new CheckResult(CheckStatus::Partial, $detail),
             default => new CheckResult(CheckStatus::Met, $detail),
         };
     }

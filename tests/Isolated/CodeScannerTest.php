@@ -15,6 +15,7 @@ declare(strict_types=1);
 namespace OpenEMR\Modules\Sentinel\Tests\Isolated;
 
 use OpenEMR\Modules\Sentinel\Scan\Scanner\CodeScanner;
+use OpenEMR\Modules\Sentinel\Scan\Scanner\ModuleScanner;
 use OpenEMR\Modules\Sentinel\Scan\SnapshotItem;
 use OpenEMR\Modules\Sentinel\Scan\WatchList;
 use PHPUnit\Framework\TestCase;
@@ -33,6 +34,8 @@ final class CodeScannerTest extends TestCase
             'src/notes.txt' => 'ignored extension',
             'library/auth.inc.php' => 'auth',
             'interface/modules/custom_modules/oe-module-x/Y.php' => 'excluded module',
+            'interface/modules/custom_modules/oe-module-x/version.php' => "<?php\n\$v_major = '2';\n\$v_minor = '1';\n\$v_patch = '0';",
+            'interface/modules/custom_modules/oe-module-x/node_modules/z.js' => 'dependency',
             'interface/main.php' => 'main',
             'vendor/z.php' => 'not a scanned directory',
         ];
@@ -65,5 +68,23 @@ final class CodeScannerTest extends TestCase
         );
         self::assertSame(hash('sha256', 'a'), $items[0]->hash);
         self::assertNull($items[0]->content);
+    }
+
+    public function testModulesAreFingerprintedSeparately(): void
+    {
+        $scan = fn (): array => iterator_to_array((new ModuleScanner($this->root))->modules(['oe-module-x' => true]), false);
+        $before = $scan();
+        self::assertCount(1, $before);
+        self::assertSame('oe-module-x', $before[0]->key);
+        self::assertSame('1', $before[0]->content['enabled'] ?? null);
+        self::assertSame('2.1.0', $before[0]->content['version'] ?? null);
+        self::assertSame('2', $before[0]->content['files'] ?? null);
+
+        file_put_contents($this->root . '/interface/modules/custom_modules/oe-module-x/Y.php', 'edited');
+        $after = $scan();
+        self::assertNotSame($before[0]->content['code'] ?? null, $after[0]->content['code'] ?? null);
+
+        $disabled = iterator_to_array((new ModuleScanner($this->root))->modules([]), false);
+        self::assertSame('0', $disabled[0]->content['enabled'] ?? null);
     }
 }

@@ -59,6 +59,10 @@
     </div>
 {% endif %}
 
+{% if change and change.kind == 'existing' %}
+    <div class="alert alert-warning mt-3 mb-0"><strong>{{ "Already installed"|xlt }}.</strong> {{ "Sentinel found this in the system as it stands; it is not a change. It is raised once, and again only if it changes after sign-off."|xlt }}</div>
+{% endif %}
+
 {% if errors %}
     <div class="alert alert-danger mt-3">{% for e in errors %}<div>{{ e|xlt }}</div>{% endfor %}</div>
 {% endif %}
@@ -75,6 +79,7 @@
                 {% elseif change.actor_user_id %}{{ (users[change.actor_user_id] ?? change.actor_user_id)|text }} <small class="text-muted">({{ "from the audit log"|xlt }})</small>
                 {% elseif change.attribution == 'predicted' %}{{ "OpenEMR upgrade (predicted from the release manifest)"|xlt }}
                 {% elseif change.attribution == 'upgrade' %}{{ "OpenEMR upgrade"|xlt }}
+                {% elseif change.attribution == 'existing' %}{{ "Not a change: already installed when Sentinel checked"|xlt }}
                 {% elseif change.attribution == 'import' %}{{ "Terminology import"|xlt }}
                 {% else %}<span class="text-muted">{{ "Not known"|xlt }}</span>{% endif %}
             </td></tr>
@@ -86,8 +91,8 @@
                 {% for field in fields %}
                     <tr class="{{ field in change.changed_fields ? 'sen-changed' : '' }}">
                         <td>{{ field|text }}</td>
-                        <td>{{ (change.before[field] ?? '')|text }}</td>
-                        <td>{{ (change.after[field] ?? '')|text }}</td>
+                        <td style="white-space:pre-line">{{ (change.before[field] ?? '')|text }}</td>
+                        <td style="white-space:pre-line">{{ (change.after[field] ?? '')|text }}</td>
                     </tr>
                 {% endfor %}
             </table>
@@ -269,6 +274,7 @@
             <tr>
                 <td style="white-space:nowrap">{{ e.at|text }}</td>
                 <td>{{ e.from ? e.from|text ~ ' → ' : '' }}{{ e.to|text }}{% if e.payload.fields.event is defined %} <em>({{ e.payload.fields.event|text }})</em>{% endif %}
+                    {% if e.payload.fields.item is defined and e.payload.fields.item != f.itemKey %}<div><code>{{ e.payload.fields.item|text }}</code> {{ (e.payload.fields.change_kind ?? '')|text }}</div>{% endif %}
                     {% if e.payload.fields.comment is defined and e.payload.fields.comment %}<div>{{ e.payload.fields.comment|text }}</div>{% endif %}</td>
                 <td>{{ e.user_id ? (users[e.user_id] ?? e.user_id)|text : 'Sentinel'|xlt }}</td>
                 <td class="sen-hash" title="{{ e.hash|attr }}">{{ e.hash|slice(0, 12)|text }}</td>

@@ -17,6 +17,7 @@ namespace OpenEMR\Modules\Sentinel\Rules;
 use OpenEMR\Modules\Sentinel\Domain\ChangeKind;
 use OpenEMR\Modules\Sentinel\Domain\Severity;
 use OpenEMR\Modules\Sentinel\Domain\SourceType;
+use OpenEMR\Modules\Sentinel\State\Change;
 
 final readonly class Rule
 {
@@ -26,6 +27,10 @@ final readonly class Rule
      * @param list<ChangeKind> $when     change kinds that trigger the rule
      * @param list<string>     $fields   content fields that must have changed; empty means any
      * @param array<string, array<string, mixed>> $modes mode-specific blocks, keyed by mode ID
+     * @param list<string>          $exclude  item keys or file path prefixes the rule leaves out
+     * @param array<string, string> $where    content fields that must hold these values, before or after the change
+     * @param bool                  $fallback the rule applies only when no other rule of its mode matches the change
+     * @param ?ExistingCheck        $existing how the rule judges what is already installed; null when it only looks at changes
      */
     public function __construct(
         public string $id,
@@ -41,6 +46,38 @@ final readonly class Rule
         public string $suggestedHazard,
         public bool $reopen,
         public array $modes,
+        public array $exclude = [],
+        public array $where = [],
+        public bool $fallback = false,
+        public ?ExistingCheck $existing = null,
     ) {
+    }
+
+    /**
+     * The most specific target that covers a file path; empty when none does.
+     */
+    public function targetFor(string $path): string
+    {
+        $best = '';
+        foreach ($this->targets as $target) {
+            if (str_starts_with($path, $target) && strlen($target) > strlen($best)) {
+                $best = $target;
+            }
+        }
+        return $best;
+    }
+
+    /**
+     * The item a finding for this change is filed under. A fallback rule covers
+     * whole directories, so its findings are grouped by the target that matched
+     * rather than raised once per file.
+     */
+    public function findingKey(Change $change): string
+    {
+        if (!$this->fallback || $change->source !== SourceType::File || $change->kind === ChangeKind::Existing) {
+            return $change->key;
+        }
+        $target = $this->targetFor($change->key);
+        return $target === '' ? $change->key : $target;
     }
 }

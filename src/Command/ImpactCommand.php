@@ -86,7 +86,7 @@ final class ImpactCommand extends Command
             $counts = $c->upgradeService()->raiseFindings($report, $now);
             $output->writeln('');
             $output->writeln(sprintf(
-                'Pre-upgrade findings: %d raised, %d already open, %d not raised because the upgrade names a whole list or layout',
+                'Pre-upgrade findings: %d raised, %d already open, %d not raised because the upgrade names a whole list, layout or code directory',
                 $counts['created'],
                 $counts['existing'],
                 $counts['broad'],

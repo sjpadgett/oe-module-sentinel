@@ -20,7 +20,7 @@ whether a change is safe or still conformant. It does not by itself make an
 organisation compliant with DCB0129, DCB0160 or the ONC Health IT Certification
 Program. CHPL is authoritative for the certified criteria.
 
-Status: **0.4.1, phases 1–5** (the base engine, the UK & EU mode, the US ONC
+Status: **0.5.0, phases 1–5** (the base engine, the UK & EU mode, the US ONC
 mode, pre-upgrade impact, and immediate detection with the clinical task list).
 
 ## How a change flows
@@ -57,21 +57,37 @@ It compares the result with the previous scan.
 
 | Source | Scope | Example |
 |---|---|---|
-| Code files | `files` | `src/`, `library/`, `interface/`, `templates/`, `sql/`, `portal/`, `ccdaservice/` … (other modules excluded) |
+| Code files | `files` | `src/`, `library/`, `interface/`, `templates/`, `sql/`, `portal/`, `ccdaservice/` … |
+| Custom modules | `module` | each folder in `interface/modules/custom_modules/`: enabled or not, version, one fingerprint of its code |
 | Pick lists | `list:<id>` | `drug_route`, `drug_units`, `reaction`, `severity_ccda` |
 | Global settings | `global:<name>` | `enable_allergy_check`, `enable_cdr`, `units_of_measurement` |
 | Layouts | `layout:<form>` | `DEM` |
-| Clinical decision rules | `clinical_rules` | flags, targets, actions |
+| Clinical decision rules | `clinical_rules` | flags, eligibility filters, targets, actions, reminder intervals |
 | Terminology | `terminology` | revisions in `standardized_tables_track` |
 | SMART apps | `smart_client` | enabled flag, scopes, grant types, DSI type (never secrets or keys) |
 | DSI source attributes | `dsi_attribute` | `dsi_source_attributes` of external and predictive DSI apps |
 
-When a scope is scanned for the first time, Sentinel only records its state.
-Installing the module, or approving a pack that watches a new list, therefore
-does not flood the queue.
+When a scope is scanned for the first time, Sentinel records its state, and no
+item in it counts as a change. Installing the module, or approving a pack that
+watches a new list, therefore does not flood the queue.
 
 Every change is recorded. A **finding** is raised only when a change matches a
-rule in an **approved** rule pack.
+rule in an **approved** rule pack, or when the installed system already has a
+condition a rule calls unsafe.
+
+**Already installed.** A system can be unsafe before Sentinel first looks at it,
+so every full scan also checks its current state:
+
+- a safety setting that is already off, such as the allergy check;
+- two active medication options that share one code. OpenEMR's own *Drug Route*
+  list has some: *Each Eye* carries the same code as *IV*;
+- each enabled custom module, which needs assessing once; and
+- core files that differ from the installed release, when a signed
+  [release manifest](#before-an-upgrade) for it is present.
+
+Each condition gets one finding, marked **Already installed**. Once it is signed
+off, only a change raises it again. Sentinel can't tell whether a decision rule
+or a code mapping was clinically right to begin with; that takes a reviewer.
 
 ## Getting started
 
@@ -88,8 +104,9 @@ rule in an **approved** rule pack.
    and use **Upgrade** in Manage Modules. That runs the
    `X_Y_Z-to-A_B_C_upgrade.sql` scripts: 0.2.0 adds per-mode finding data and
    the re-test table, and 0.3.0 adds the pre-upgrade finding columns. 0.4.0
-   needs no database change, and 0.4.1 gives each global setting its own state
-   scope.
+   needs no database change, 0.4.1 gives each global setting its own state
+   scope, and 0.5.0 records what each signed report covers. Version 4 of the
+   UK packs needs approving again.
 2. **Open it** from **Admin → Clinical Safety Sentinel**.
 3. **Settings.** Tick the modes you need. Choose the Clinical Safety Officer and
    their registration number. Adjust the decision deadlines if your clinical risk
@@ -103,7 +120,7 @@ rule in an **approved** rule pack.
 5. **Approve rule packs.** On **Rule packs**, a user with sign-off permission
    reads each pack and approves it with their password.
 6. **First scan.** On **Scans**, press **Scan now**. This records the starting
-   point. After that, scans run hourly on their own.
+   point and raises anything unsafe already installed. After that, scans run hourly on their own.
 
 ### Uninstall or reset
 
@@ -151,14 +168,15 @@ changed afterwards. That change shows up as a finding too.
 
 Rule packs are YAML files. A pack only raises findings while its mode is enabled.
 
-- `rulepacks/uk_eu/uk-medicines-allergies.yaml` (12 rules) covers routes,
-  units, frequencies, dose forms, prescribing code, the allergy and drug-drug
+- `rulepacks/uk_eu/uk-medicines-allergies.yaml` (13 rules) covers routes,
+  units, frequencies, dose forms, options that share a code, prescribing code, the allergy and drug-drug
   interaction check switches, the reaction, severity, outcome and allergen
   lists, and allergy code.
-- `rulepacks/uk_eu/uk-clinical-safety-core.yaml` (16 rules) covers result units
+- `rulepacks/uk_eu/uk-clinical-safety-core.yaml` (21 rules) covers result units
   and flags, vitals, lab order and result code, decision support, immunisations,
   C-CDA and FHIR, demographics, the date and time display format, duplicate
-  patient scoring and merge, and terminology.
+  patient scoring and merge, terminology, questionnaires, the patient portal,
+  database scripts, custom modules, and any other code no rule covers.
 - `rulepacks/us_onc/onc-certified-criteria.yaml` (26 rules) covers C-CDA,
   FHIR/SMART, CQM, decision support, order entry, demographics, implantable
   devices, Direct, security code, the schema (EHI export), the portal, audit,
@@ -188,6 +206,24 @@ rules:
       uk_eu: { safety_case_section: Medicines management }
       us_onc: { criteria: ["(a)(1)", "(b)(1)"], test_tool: schematron, sed_review: true, obligation: "Re-validate the C-CDA." }
 ```
+
+Other `watch` keys:
+
+- `to_value: "0"` means "switched off". It matches an empty value too, which is
+  how OpenEMR stores an unticked setting. The rule also checks the installed value.
+- `existing: present` raises each matching item already installed, once.
+  `existing: shared_code` raises codes that several active options of a list share.
+- `where: { enabled: "1" }` limits a rule to items that have this value before or
+  after the change.
+- `exclude: [...]` leaves out items or file path prefixes.
+- `fallback: true` makes a rule apply only when no other rule of its mode matches.
+  Its findings are grouped by the target that matched, not raised per file.
+
+**Unclassified code.** `CODE-UNCLASSIFIED` is the fallback for the UK & EU mode: a
+changed or new core file that no other rule covers still reaches the review
+queue. If it has no clinical impact, record why with **Not a hazard**. Read its
+`exclude` list when approving the pack: those folders (billing, themes, fonts …)
+are treated as having no direct clinical role.
 
 In a US ONC pack, `test_tool` is one of `inferno`, `cypress`, `schematron`,
 `direct`, `ehi_export` or `manual`. A file rule without `criteria` takes them
@@ -281,17 +317,37 @@ the task.
 
 ## Readiness (UK & EU)
 
-There are 13 checks across clinical safety, data protection, technical security,
+There are 15 checks across clinical safety, data protection, technical security,
 interoperability, accessibility and the EU EHDS. Each one is automatic, needs an
 attestation, or depends on #15760 (value-set bindings). Attestations record what
 was confirmed, a reference to the evidence, and the date they expire.
+
+The clinical safety checks are:
+
+| ID | Check |
+|---|---|
+| CS-01 | A Clinical Safety Officer is named, with their registration |
+| CS-02 | No open findings rated 4–5, and none overdue |
+| CS-03 | A signed safety change report covers the installed system as it is now |
+| CS-04 | Clinical risk management plan on file (attested) |
+| CS-05 | Every finding has been assessed |
+| CS-06 | A full scan completed in the last 24 hours, and every UK & EU pack is approved |
+
+**CS-03** compares the system with what the report covered when it was signed. It
+is a gap while a clinically relevant change since then is not signed off, and
+partial once every such change is signed off but no new report is signed, or when
+the rule packs or the watched items have changed. A report signed before 0.5.0
+has no record of what it covered, so sign a new one.
+
+CS-02, CS-03 and CS-05 are never **Met** while CS-06 is a gap. They show **Not
+checked**, because no findings means little when scans aren't running.
 
 ## Readiness (US ONC)
 
 | ID | Check | How |
 |---|---|---|
 | ONC-01 | Installed core files match the certified release | Auto: file fingerprints against a release manifest |
-| ONC-02 | No open findings rated 4–5, none overdue, re-tests complete | Auto |
+| ONC-02 | No open findings rated 4–5, none unassessed or overdue, re-tests complete | Auto |
 | ONC-03 | RxNorm, SNOMED CT and ICD-10 releases are current (default 12 months) | Auto |
 | ONC-04 | Active rules and enabled predictive DSI apps have (b)(11) source attributes | Auto |
 | ONC-05 | Changes to SED-covered workflows are reviewed | Auto |
@@ -388,7 +444,10 @@ then checks each one:
   log is also available as CSV.
 
 A user with signoff permission can sign either report. Signing records a
-fingerprint of the report and the OpenEMR version.
+fingerprint of the report and the OpenEMR version. A safety change report also
+records the system it covers: the last change in its period, a fingerprint of
+each watched source, and the approved rule packs. It can be signed only after a
+scan has completed.
 
 ## Permissions
 

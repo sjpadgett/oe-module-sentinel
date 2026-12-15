@@ -205,8 +205,13 @@ CREATE TABLE `mod_sentinel_report` (
   `signed_by` BIGINT NOT NULL,
   `signed_at` DATETIME NOT NULL,
   `registration` VARCHAR(64) NOT NULL,
+  `snapshot_json` MEDIUMTEXT COMMENT 'What a safety change report covers: last change, fingerprints, rule packs',
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB COMMENT='Signed safety change reports';
+#EndIf
+
+#IfMissingColumn mod_sentinel_report snapshot_json
+ALTER TABLE `mod_sentinel_report` ADD COLUMN `snapshot_json` MEDIUMTEXT COMMENT 'What a safety change report covers: last change, fingerprints, rule packs';
 #EndIf
 
 #IfMissingColumn mod_sentinel_finding mode_data_json

@@ -34,16 +34,20 @@ use OpenEMR\Modules\Sentinel\Modes\UsOnc\TestResultRepository;
 use OpenEMR\Modules\Sentinel\Modes\UsOnc\UsOncMode;
 use OpenEMR\Modules\Sentinel\Modes\UsOnc\UsOncPolicy;
 use OpenEMR\Modules\Sentinel\Reports\HazardLogExporter;
+use OpenEMR\Modules\Sentinel\Reports\ReportCurrency;
 use OpenEMR\Modules\Sentinel\Reports\ReportRepository;
 use OpenEMR\Modules\Sentinel\Rules\RuleMatcher;
 use OpenEMR\Modules\Sentinel\Rules\RulePackParser;
 use OpenEMR\Modules\Sentinel\Rules\RulePackRepository;
+use OpenEMR\Modules\Sentinel\Scan\ExistingConditions;
+use OpenEMR\Modules\Sentinel\Scan\ScanHealth;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\ClinicalRulesScanner;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\CodeScanner;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\DsiAttributeScanner;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\GlobalsScanner;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\LayoutScanner;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\ListOptionsScanner;
+use OpenEMR\Modules\Sentinel\Scan\Scanner\ModuleScanner;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\SmartClientScanner;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\TerminologyScanner;
 use OpenEMR\Modules\Sentinel\Scan\ScanService;
@@ -243,6 +247,7 @@ final class Container
         return new ScanService(
             [
                 new CodeScanner($this->projectDir()),
+                new ModuleScanner($this->projectDir()),
                 new ListOptionsScanner(),
                 new GlobalsScanner(),
                 new LayoutScanner(),
@@ -261,6 +266,8 @@ final class Container
             $this->clock(),
             $this->logger(),
             $this->openemrVersion(),
+            new ExistingConditions(new RuleMatcher()),
+            $this->manifestStore(),
         );
     }
 
@@ -294,7 +301,7 @@ final class Container
     public function mode(ModeId $id): ?ModeInterface
     {
         return match ($id) {
-            ModeId::UkEu => new UkEuMode($this->settings(), OEGlobalsBag::getInstance(), $this->clock(), $this->projectDir(), $this->openemrVersion()),
+            ModeId::UkEu => new UkEuMode($this->settings(), OEGlobalsBag::getInstance(), $this->clock(), $this->projectDir(), $this->reportCurrency(), $this->scanHealth()),
             ModeId::UsOnc => $this->usOncMode(),
             ModeId::Base => null,
         };
@@ -308,6 +315,16 @@ final class Container
     public function oncReport(): OncReport
     {
         return new OncReport($this->findings(), $this->testResults(), $this->usOncMode());
+    }
+
+    public function scanHealth(): ScanHealth
+    {
+        return new ScanHealth($this->rulePacks(), $this->clock());
+    }
+
+    public function reportCurrency(): ReportCurrency
+    {
+        return new ReportCurrency($this->reports(), new StateRepository(), $this->rulePacks(), $this->findings(), new RuleMatcher(), $this->scanHealth(), $this->openemrVersion());
     }
 
     public function reports(): ReportRepository

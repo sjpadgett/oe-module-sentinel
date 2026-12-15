@@ -32,6 +32,8 @@ final class SqlTouchParser
         'clinical_rules' => ['id'],
         'rule_action' => ['id'],
         'rule_target' => ['id'],
+        'rule_filter' => ['id'],
+        'rule_reminder' => ['id'],
     ];
 
     /**
@@ -172,7 +174,7 @@ final class SqlTouchParser
     }
 
     /**
-     * @param 'list_options'|'layout_options'|'globals'|'clinical_rules'|'rule_action'|'rule_target' $table
+     * @param 'list_options'|'layout_options'|'globals'|'clinical_rules'|'rule_action'|'rule_target'|'rule_filter'|'rule_reminder' $table
      * @param array<string, ?string> $row
      */
     private static function fromRow(string $table, array $row): SqlTouch
