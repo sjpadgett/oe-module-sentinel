@@ -557,7 +557,7 @@ jobs:
   impact:
     runs-on: ubuntu-latest
     steps:
-      - uses: sjpadgett/oe-module-sentinel@v0.6.0
+      - uses: sjpadgett/oe-module-sentinel@v0.7.0
         with:
           comment: true
 ```
