@@ -91,6 +91,16 @@ final readonly class CodeScanner implements ScannerInterface
         }
     }
 
+    /**
+     * Whether a path in an OpenEMR code tree is a core file Sentinel fingerprints.
+     */
+    public static function watches(string $relativePath): bool
+    {
+        return in_array(strstr($relativePath, '/', true), self::DIRECTORIES, true)
+            && !self::isExcluded($relativePath)
+            && in_array(strtolower(pathinfo($relativePath, PATHINFO_EXTENSION)), self::EXTENSIONS, true);
+    }
+
     public static function isExcluded(string $relativePath): bool
     {
         return self::startsWithAny($relativePath, self::EXCLUDED_PREFIXES);

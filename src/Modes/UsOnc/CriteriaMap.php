@@ -76,6 +76,13 @@ final class CriteriaMap
             'tool' => TestTool::Manual,
         ],
         [
+            'area' => 'Family health history',
+            'prefixes' => ['interface/patient_file/history/'],
+            'criteria' => ['(a)(12)'],
+            'obligation' => 'Run the family health history test procedure.',
+            'tool' => TestTool::Manual,
+        ],
+        [
             'area' => 'Implantable devices',
             'prefixes' => ['src/Services/DeviceService.php'],
             'criteria' => ['(a)(14)'],
@@ -91,14 +98,14 @@ final class CriteriaMap
         ],
         [
             'area' => 'Privacy and security',
-            'prefixes' => ['src/Common/Acl/', 'src/Common/Auth/', 'src/Common/Crypto/', 'src/Common/Logging/', 'src/Common/Session/', 'library/auth.inc.php'],
+            'prefixes' => ['src/Common/Acl/', 'src/Common/Auth/', 'src/Common/Crypto/', 'src/Common/Logging/', 'src/Common/Session/', 'library/auth.inc.php', 'interface/login/', 'interface/logview/'],
             'criteria' => self::SECURITY,
             'obligation' => 'Security review; confirm the audit log still records the required events.',
             'tool' => TestTool::Manual,
         ],
         [
             'area' => 'EHI export',
-            'prefixes' => ['sql/database.sql'],
+            'prefixes' => ['sql/'],
             'criteria' => ['(b)(10)'],
             'obligation' => 'Re-run an EHI export; check the schema documentation (Documentation/EHI_Export) still matches.',
             'tool' => TestTool::EhiExport,

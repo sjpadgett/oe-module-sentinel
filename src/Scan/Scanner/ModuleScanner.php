@@ -70,6 +70,18 @@ final readonly class ModuleScanner implements ScannerInterface
     }
 
     /**
+     * The custom module a path in an OpenEMR code tree belongs to, when it is a file Sentinel fingerprints.
+     */
+    public static function moduleOf(string $relativePath): ?string
+    {
+        if (preg_match('#^' . self::DIRECTORY . '/([^/.][^/]*)/.#', $relativePath, $m) !== 1) {
+            return null;
+        }
+        $extension = strtolower(pathinfo($relativePath, PATHINFO_EXTENSION));
+        return in_array($extension, [...CodeScanner::EXTENSIONS, ...self::EXTRA_EXTENSIONS], true) ? $m[1] : null;
+    }
+
+    /**
      * @return array{code: string, files: string}
      */
     private static function fingerprint(string $root, string $dir): array

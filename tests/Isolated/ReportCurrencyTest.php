@@ -16,6 +16,7 @@ namespace OpenEMR\Modules\Sentinel\Tests\Isolated;
 
 use OpenEMR\Modules\Sentinel\Modes\Readiness\CheckStatus;
 use OpenEMR\Modules\Sentinel\Reports\ReportCurrency;
+use OpenEMR\Modules\Sentinel\Reports\ReportKind;
 use OpenEMR\Modules\Sentinel\Reports\SafetySnapshot;
 use OpenEMR\Modules\Sentinel\Scan\ScanHealth;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -48,7 +49,15 @@ final class ReportCurrencyTest extends TestCase
     #[DataProvider('currencyProvider')]
     public function testCurrency(int $unreviewed, int $reviewed, bool $packsChanged, array $unexplained, array $problems, CheckStatus $expected): void
     {
-        self::assertSame($expected, ReportCurrency::evaluate('2026-12-15 10:00:00', $unreviewed, $reviewed, $packsChanged, $unexplained, $problems)->status);
+        self::assertSame($expected, ReportCurrency::evaluate(ReportKind::SafetyChange, '2026-12-15 10:00:00', $unreviewed, $reviewed, $packsChanged, $unexplained, $problems)->status);
+    }
+
+    public function testEachModeWithAReportHasItsOwnKind(): void
+    {
+        foreach (ReportKind::cases() as $kind) {
+            self::assertSame($kind, ReportKind::forMode($kind->mode()));
+        }
+        self::assertStringContainsString('1 certification-relevant change(s)', ReportCurrency::evaluate(ReportKind::OncChange, '2026-12-15 10:00:00', 1, 0, false, [], [])->detail);
     }
 
     public function testOnlyDifferencesWithoutARecordedChangeAreUnexplained(): void

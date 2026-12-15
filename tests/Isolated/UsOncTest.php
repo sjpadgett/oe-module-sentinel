@@ -87,7 +87,8 @@ final class UsOncTest extends TestCase
         $map = new CriteriaMap();
         $unmapped = [];
         foreach (self::pack()->rules as $rule) {
-            if ($rule->source !== SourceType::File) {
+            // The fallback rule covers what the map does not.
+            if ($rule->source !== SourceType::File || $rule->fallback) {
                 continue;
             }
             foreach ($rule->targets as $target) {

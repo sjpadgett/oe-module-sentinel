@@ -309,7 +309,7 @@ final class Container
 
     public function usOncMode(): UsOncMode
     {
-        return new UsOncMode($this->settings(), OEGlobalsBag::getInstance(), $this->clock(), $this->openemrVersion(), $this->manifestStore(), new CriteriaMap(), $this->testResults());
+        return new UsOncMode($this->settings(), OEGlobalsBag::getInstance(), $this->clock(), $this->openemrVersion(), $this->manifestStore(), new CriteriaMap(), $this->testResults(), $this->reportCurrency(), $this->scanHealth());
     }
 
     public function oncReport(): OncReport

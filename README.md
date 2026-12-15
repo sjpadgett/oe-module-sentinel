@@ -20,7 +20,7 @@ whether a change is safe or still conformant. It does not by itself make an
 organisation compliant with DCB0129, DCB0160 or the ONC Health IT Certification
 Program. CHPL is authoritative for the certified criteria.
 
-Status: **0.5.1, phases 1–5** (the base engine, the UK & EU mode, the US ONC
+Status: **0.6.0, phases 1–5** (the base engine, the UK & EU mode, the US ONC
 mode, pre-upgrade impact, and immediate detection with the clinical task list).
 
 ## How a change flows
@@ -46,6 +46,7 @@ US ONC adds: certification impact · SED review · re-test per criterion ·
 - [When scans run](#when-scans-run)
 - [Readiness (UK & EU)](#readiness-uk--eu) and [Readiness (US ONC)](#readiness-us-onc)
 - [Before an upgrade](#before-an-upgrade)
+- [Pull request reports](#pull-request-reports)
 - [Reports](#reports)
 - [Permissions](#permissions)
 - [Development](#development)
@@ -177,12 +178,13 @@ Rule packs are YAML files. A pack only raises findings while its mode is enabled
   C-CDA and FHIR, demographics, the date and time display format, duplicate
   patient scoring and merge, terminology, questionnaires, the patient portal,
   database scripts, custom modules, and any other code no rule covers.
-- `rulepacks/us_onc/onc-certified-criteria.yaml` (26 rules) covers C-CDA,
-  FHIR/SMART, CQM, decision support, order entry, demographics, implantable
-  devices, Direct, security code, the schema (EHI export), the portal, audit,
+- `rulepacks/us_onc/onc-certified-criteria.yaml` (31 rules) covers C-CDA,
+  FHIR/SMART, CQM, decision support, order entry, demographics, family history,
+  implantable devices, Direct, security code, database scripts (EHI export), the portal, audit,
   sign-in and API settings, the C-CDA, Direct and portal switches, clinical
   rules, DSI source attributes, SMART app registrations, route and USCDI
-  demographic lists, the DEM layout, and terminology.
+  demographic lists, options in them that share a code, the DEM layout,
+  terminology, custom modules, and any other code no rule covers.
 
 These packs are **drafts for clinical review**.
 
@@ -219,9 +221,9 @@ Other `watch` keys:
 - `fallback: true` makes a rule apply only when no other rule of its mode matches.
   Its findings are grouped by the target that matched, not raised per file.
 
-**Unclassified code.** `CODE-UNCLASSIFIED` is the fallback for the UK & EU mode: a
-changed or new core file that no other rule covers still reaches the review
-queue. If it has no clinical impact, record why with **Not a hazard**. Read its
+**Unclassified code.** `CODE-UNCLASSIFIED` is the fallback for the UK & EU mode, and
+`ONC-UNCLASSIFIED` for US ONC: a changed or new core file that no other rule of
+the mode covers still reaches the review queue. If it has no clinical impact, record why with **Not a hazard**. Read its
 `exclude` list when approving the pack: those folders (billing, themes, fonts …)
 are treated as having no direct clinical role.
 
@@ -355,7 +357,14 @@ checked**, because no findings means little when scans aren't running.
 | ONC-07 | Every enabled SMART app has been reviewed (with write-scope counts) | Attest |
 | ONC-08 | This year's Real World Testing plan is submitted | Attest |
 | ONC-09 | Rule pack approvals and review history exist as (g)(4) QMS evidence | Auto |
+| ONC-10 | A signed certified-criteria change report covers the installed system as it is now | Auto |
+| ONC-11 | A full scan completed in the last 24 hours, and every US ONC pack is approved | Auto |
 | SAFER-* | Annual self-assessment, one per 2025 SAFER Guide (eight guides) | Attest |
+
+**ONC-10** works as [CS-03](#readiness-uk--eu) does, for the certified-criteria
+report. ONC-01, ONC-02, ONC-05 and ONC-10 are never **Met** while ONC-11 is a gap.
+A certified-criteria report signed before 0.6.0 has no record of what it covered,
+so sign a new one.
 
 **Release manifests.** ONC-01 compares the fingerprints from the last scan with
 the release manifest of the installed version (see
@@ -432,6 +441,62 @@ then checks each one:
 - The change differs from the prediction: this is added to the finding's
   history, or a new finding is raised if the old one is already signed off.
 
+
+## Pull request reports
+
+Sentinel can run an OpenEMR pull request through the same rule packs before it is
+merged. The report lists, for UK & EU and US ONC, each rule triggered, the hazard
+to consider, the certified criteria and what to re-test.
+
+It reads more than file names:
+
+- **Database scripts**: the pick list options, layout fields and decision rules
+  that statements added to an upgrade script write, and rows that differ in
+  `sql/database.sql`, so a swapped code is named by option.
+- **Setting defaults** changed in `library/globals.inc.php`, such as a safety
+  check that would be off on a new installation.
+- **Custom modules**, as one entry each.
+
+It shows what to review, not whether the change is safe. No site, database or
+approval is involved: it uses the rule packs in this repository as they are.
+
+**On your computer**, from a module installed in an OpenEMR git checkout:
+
+```bash
+php bin/pr-impact.php --repo=../../../.. --pr=16205 --remote=upstream --base=upstream/master
+php bin/pr-impact.php --repo=../../../.. --base=upstream/master --head=my-branch
+```
+
+`--modes=us_onc` uses one set of packs, and `--format=json` gives the report as
+data. If the checkout has no `vendor/`, pass `--autoload=<vendor/autoload.php>`
+from one that does.
+
+**On GitHub, for any OpenEMR pull request**: run the
+[Pull request impact](.github/workflows/pr-impact.yml) workflow in this repository
+with its number. The report goes to the job summary; nothing is posted.
+
+**On every pull request** of a repository, add a workflow:
+
+```yaml
+name: Clinical impact
+on: pull_request_target
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  impact:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: sjpadgett/oe-module-sentinel@v0.6.0
+        with:
+          comment: true
+```
+
+`pull_request_target` is what allows a comment on a pull request from a fork. It is
+safe here because the action reads the change from git and never checks it out or
+runs it. Don't add a step that does. Without `comment`, use `on: pull_request` and
+`contents: read`; the report is in the job summary.
+
 ## Reports
 
 - **Hazard log**: every finding as CSV, for your organisation's hazard log.
@@ -444,7 +509,7 @@ then checks each one:
   log is also available as CSV.
 
 A user with signoff permission can sign either report. Signing records a
-fingerprint of the report and the OpenEMR version. A safety change report also
+fingerprint of the report and the OpenEMR version. It also
 records the system it covers: the last change in its period, a fingerprint of
 each watched source, and the approved rule packs. It can be signed only after a
 scan has completed.

@@ -122,5 +122,8 @@
         <tr><td>SEN-{{ row.f.id|text }}</td><td>{{ (users[row.f.signedOffBy] ?? row.f.signedOffBy)|text }}</td><td>{{ row.f.signoffRegistration|text }}</td><td>{{ row.f.signedOffAt|text }}</td></tr>
     {% endif %}{% endfor %}
 </table>
+
+<h2>8. {{ "System covered"|xlt }}</h2>
+{% include "sentinel/_system_covered.html.twig" %}
 </body>
 </html>

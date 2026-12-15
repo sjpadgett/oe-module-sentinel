@@ -37,9 +37,10 @@ final class SqlTouchParser
     ];
 
     /**
+     * @param bool $allValues keep every value a statement writes, not only those a rule can match on
      * @return array{touches: list<SqlTouch>, tables: list<string>}
      */
-    public function parse(string $sql): array
+    public function parse(string $sql, bool $allValues = false): array
     {
         $touches = [];
         $tables = [];
@@ -52,7 +53,7 @@ final class SqlTouchParser
                 $tables[] = strtolower($m[1]);
                 continue;
             }
-            foreach (self::touches($statement) as $touch) {
+            foreach (self::touches($statement, $allValues) as $touch) {
                 $touches[] = $touch;
             }
         }
@@ -139,7 +140,7 @@ final class SqlTouchParser
     /**
      * @return list<SqlTouch>
      */
-    private static function touches(string $statement): array
+    private static function touches(string $statement, bool $allValues): array
     {
         if (preg_match('/^INSERT\s+(?:IGNORE\s+)?INTO\s+`?(\w+)`?\s*\(([^)]*)\)\s*VALUES\s*(.+)$/is', $statement, $m) === 1) {
             $table = strtolower($m[1]);
@@ -150,7 +151,7 @@ final class SqlTouchParser
             $out = [];
             foreach (self::tuples($m[3]) as $tuple) {
                 if (count($tuple) === count($columns)) {
-                    $out[] = self::fromRow($table, array_combine($columns, $tuple));
+                    $out[] = self::fromRow($table, array_combine($columns, $tuple), $allValues);
                 }
             }
             return $out;
@@ -161,7 +162,7 @@ final class SqlTouchParser
                 return [];
             }
             $set = self::assignments($m[2]);
-            return [new SqlTouch($table, ChangeKind::Modified, self::conditions($m[3] ?? '', self::KEY_COLUMNS[$table]), array_keys($set), self::kept($set))];
+            return [new SqlTouch($table, ChangeKind::Modified, self::conditions($m[3] ?? '', self::KEY_COLUMNS[$table]), array_keys($set), $allValues ? $set : self::kept($set))];
         }
         if (preg_match('/^DELETE\s+FROM\s+`?(\w+)`?(?:\s+WHERE\s+(.+))?$/is', $statement, $m) === 1) {
             $table = strtolower($m[1]);
@@ -177,7 +178,7 @@ final class SqlTouchParser
      * @param 'list_options'|'layout_options'|'globals'|'clinical_rules'|'rule_action'|'rule_target'|'rule_filter'|'rule_reminder' $table
      * @param array<string, ?string> $row
      */
-    private static function fromRow(string $table, array $row): SqlTouch
+    private static function fromRow(string $table, array $row, bool $allValues): SqlTouch
     {
         $keyColumns = self::KEY_COLUMNS[$table];
         $keys = [];
@@ -188,7 +189,7 @@ final class SqlTouchParser
             }
         }
         $values = array_diff_key($row, array_flip($keyColumns));
-        return new SqlTouch($table, ChangeKind::Added, $keys, array_map('strval', array_keys($values)), self::kept($values));
+        return new SqlTouch($table, ChangeKind::Added, $keys, array_map('strval', array_keys($values)), $allValues ? $values : self::kept($values));
     }
 
     /**

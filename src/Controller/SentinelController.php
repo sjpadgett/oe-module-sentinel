@@ -35,6 +35,7 @@ use OpenEMR\Modules\Sentinel\Modes\UsOnc\OncReport;
 use OpenEMR\Modules\Sentinel\Modes\UsOnc\TestOutcome;
 use OpenEMR\Modules\Sentinel\Modes\UsOnc\TestTool;
 use OpenEMR\Modules\Sentinel\Realtime\SaveEventListener;
+use OpenEMR\Modules\Sentinel\Reports\ReportKind;
 use OpenEMR\Modules\Sentinel\Reports\SafetySnapshot;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\RowValue;
 use OpenEMR\Modules\Sentinel\Upgrade\ManifestException;
@@ -596,7 +597,7 @@ final readonly class SentinelController
         if ($period === null) {
             return $this->reportsPage(['Choose a valid period.']);
         }
-        return new Response($this->renderSafetyReport($period[0], $period[1], $this->c->reportCurrency()->snapshot($period[1])));
+        return new Response($this->renderSafetyReport($period[0], $period[1], $this->c->reportCurrency()->snapshot(ModeId::UkEu, $period[1])));
     }
 
     private function renderSafetyReport(string $from, string $to, ?SafetySnapshot $snapshot): string
@@ -629,10 +630,10 @@ final readonly class SentinelController
         if ($period === null) {
             return $this->reportsPage(['Choose a valid period.']);
         }
-        return new Response($this->renderOncReport($period[0], $period[1]));
+        return new Response($this->renderOncReport($period[0], $period[1], $this->c->reportCurrency()->snapshot(ModeId::UsOnc, $period[1])));
     }
 
-    private function renderOncReport(string $from, string $to): string
+    private function renderOncReport(string $from, string $to, ?SafetySnapshot $snapshot): string
     {
         $data = $this->c->oncReport()->build($from, $to);
         $signers = [];
@@ -643,6 +644,7 @@ final readonly class SentinelController
         }
         return $this->c->twig()->render('sentinel/onc_report.html.twig', [
             ...$data,
+            'snapshot' => $snapshot,
             'from' => $from,
             'to' => $to,
             'version' => $this->c->openemrVersion(),
@@ -668,23 +670,21 @@ final readonly class SentinelController
         $period = $this->period($request, true);
         $registration = trim($request->request->getString('registration'));
         $password = $request->request->getString('password');
-        $kind = $request->request->getString('kind', 'safety_change');
-        if ($period === null || !in_array($kind, ['safety_change', 'onc_change'], true)) {
+        $kind = ReportKind::tryFrom($request->request->getString('kind', ReportKind::SafetyChange->value));
+        if ($period === null || $kind === null) {
             return $this->reportsPage(['Choose a valid period.']);
         }
         if (!$this->can('signoff') || $registration === '' || !(new AuthUtils())->confirmPassword($this->username(), $password)) {
             return $this->reportsPage(['Signing a report needs sign-off permission, your registration number and your password.']);
         }
-        $snapshot = null;
-        if ($kind === 'safety_change') {
-            $snapshot = $this->c->reportCurrency()->snapshot($period[1]);
-            if ($snapshot === null) {
-                return $this->reportsPage(['Run a scan before signing, so the report can record the system it covers.']);
-            }
+        $snapshot = $this->c->reportCurrency()->snapshot($kind->mode(), $period[1]);
+        if ($snapshot === null) {
+            return $this->reportsPage(['Run a scan before signing, so the report can record the system it covers.']);
         }
-        $html = $kind === 'onc_change'
-            ? $this->renderOncReport($period[0], $period[1])
-            : $this->renderSafetyReport($period[0], $period[1], $snapshot);
+        $html = match ($kind) {
+            ReportKind::OncChange => $this->renderOncReport($period[0], $period[1], $snapshot),
+            ReportKind::SafetyChange => $this->renderSafetyReport($period[0], $period[1], $snapshot),
+        };
         $this->c->reports()->sign($kind, $period[0], $period[1], $this->c->openemrVersion(), hash('sha256', $html), $this->userId(), $registration, $this->c->clock()->now(), $snapshot);
         return $this->redirect('reports');
     }

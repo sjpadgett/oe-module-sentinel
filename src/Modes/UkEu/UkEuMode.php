@@ -59,10 +59,10 @@ final readonly class UkEuMode implements ModeInterface
         return [
             new ReadinessCheck('CS-01', 'Clinical safety', 'A Clinical Safety Officer is named, with professional registration', 'Sentinel settings', CheckMethod::Auto, $this->csoNamed(...)),
             new ReadinessCheck('CS-02', 'Clinical safety', 'No open findings rated 4-5, and none overdue', 'Sentinel findings', CheckMethod::Auto, $this->noUnacceptableOpen(...)),
-            new ReadinessCheck('CS-03', 'Clinical safety', 'A signed safety change report covers the installed system as it is now', 'Signed Sentinel reports, and the changes recorded since', CheckMethod::Auto, $this->currency->check(...)),
+            new ReadinessCheck('CS-03', 'Clinical safety', 'A signed safety change report covers the installed system as it is now', 'Signed Sentinel reports, and the changes recorded since', CheckMethod::Auto, fn (): CheckResult => $this->currency->check(ModeId::UkEu)),
             new ReadinessCheck('CS-04', 'Clinical safety', 'Clinical risk management plan on file', 'Attestation', CheckMethod::Attest, static fn (): CheckResult => new CheckResult(CheckStatus::NotChecked, '')),
             new ReadinessCheck('CS-05', 'Clinical safety', 'Every finding has been assessed', 'Sentinel findings', CheckMethod::Auto, $this->nothingUnassessed(...)),
-            new ReadinessCheck('CS-06', 'Clinical safety', 'Scans are running and every rule pack is approved', 'Scan history and rule pack approvals', CheckMethod::Auto, $this->scanningCurrent(...)),
+            new ReadinessCheck('CS-06', 'Clinical safety', 'Scans are running and every rule pack is approved', 'Scan history and rule pack approvals', CheckMethod::Auto, fn (): CheckResult => $this->health->check(ModeId::UkEu)),
             new ReadinessCheck('DP-01', 'Data protection', 'Audit logging on and break-glass logging forced', 'Settings enable_auditlog, gbl_force_log_breakglass', CheckMethod::Auto, $this->auditLogging(...)),
             new ReadinessCheck('DP-02', 'Data protection', 'DPIA, lawful basis and retention policy recorded', 'Attestation (no OpenEMR feature yet)', CheckMethod::Attest, static fn (): CheckResult => new CheckResult(CheckStatus::NotChecked, '')),
             new ReadinessCheck('SEC-01', 'Technical security', 'Active users are enrolled in multi-factor authentication', 'MFA registrations of active users', CheckMethod::Auto, $this->mfaCoverage(...)),
@@ -107,7 +107,7 @@ final readonly class UkEuMode implements ModeInterface
         if ($unacceptable > 0) {
             return new CheckResult(CheckStatus::Gap, $detail);
         }
-        return $overdue > 0 ? new CheckResult(CheckStatus::Partial, $detail) : $this->metIfScanning($detail);
+        return $overdue > 0 ? new CheckResult(CheckStatus::Partial, $detail) : $this->health->metIfCurrent(ModeId::UkEu, $detail);
     }
 
     /**
@@ -131,27 +131,8 @@ final readonly class UkEuMode implements ModeInterface
         return match (true) {
             $serious > 0 => new CheckResult(CheckStatus::Gap, $detail),
             $unassessed > 0 => new CheckResult(CheckStatus::Partial, $detail),
-            default => $this->metIfScanning($detail),
+            default => $this->health->metIfCurrent(ModeId::UkEu, $detail),
         };
-    }
-
-    private function scanningCurrent(): CheckResult
-    {
-        $problems = $this->health->problems(ModeId::UkEu);
-        return $problems === []
-            ? new CheckResult(CheckStatus::Met, sprintf('A full scan completed in the last %d hours and every rule pack is approved.', ScanHealth::MAX_AGE_HOURS))
-            : new CheckResult(CheckStatus::Gap, implode(' ', $problems));
-    }
-
-    /**
-     * No findings means nothing is wrong only while scanning works.
-     */
-    private function metIfScanning(string $detail): CheckResult
-    {
-        $problems = $this->health->problems(ModeId::UkEu);
-        return $problems === []
-            ? new CheckResult(CheckStatus::Met, $detail)
-            : new CheckResult(CheckStatus::NotChecked, $detail . ' This cannot be relied on: ' . implode(' ', $problems));
     }
 
     private function auditLogging(): CheckResult

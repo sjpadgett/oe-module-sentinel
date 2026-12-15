@@ -99,8 +99,16 @@
     <h5>{{ "By hazard area"|xlt }}</h5>
     {% for area, hits in report.byHazardArea %}
         <h6 class="mt-3">{{ area|text }} <span class="badge badge-light">{{ hits|length|text }}</span></h6>
-        {{ _self.hits_table(hits, onc_enabled) }}
+        {% set named = hits|filter(h => not h.rule.fallback) %}
+        {% if named %}{{ _self.hits_table(named, onc_enabled) }}{% endif %}
     {% endfor %}
+    {% if report.unclassified %}
+    <p class="small text-muted">{{ "Code no named rule covers is counted by directory. The scan after the upgrade raises one finding for each directory."|xlt }}</p>
+    <table class="table table-sm small mb-3">
+        <thead><tr><th>{{ "Rule"|xlt }}</th><th>{{ "Directory"|xlt }}</th><th>{{ "Files"|xlt }}</th></tr></thead>
+        {% for g in report.unclassified %}<tr><td><strong>{{ g.rule.id|text }}</strong></td><td><code>{{ g.directory|text }}</code></td><td>{{ g.files|text }}</td></tr>{% endfor %}
+    </table>
+    {% endif %}
 
     {% if onc_enabled and report.byCriterion %}
     <h5 class="mt-4">{{ "By certified criterion"|xlt }}</h5>

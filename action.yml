@@ -1,0 +1,89 @@
+# GitHub Action: report which clinical safety and US ONC rules a pull request
+# to OpenEMR triggers. See "Pull request reports" in README.md.
+#
+# The pull request's code is never checked out or run. The action fetches the
+# two commits into an empty repository and reads files from git's object store,
+# so it is safe on pull_request_target, which is what lets it comment on a pull
+# request from a fork.
+name: Sentinel pull request impact
+description: Lists the clinical hazards and ONC certified criteria an OpenEMR pull request can affect
+inputs:
+  pull-request:
+    description: Pull request number
+    default: ${{ github.event.pull_request.number }}
+  repository:
+    description: Repository the pull request belongs to
+    default: ${{ github.repository }}
+  modes:
+    description: Rule packs to use, separated by commas (uk_eu, us_onc)
+    default: uk_eu,us_onc
+  comment:
+    description: Set to "true" to post the report as a comment, updated on each run. Needs pull-requests write permission.
+    default: 'false'
+  token:
+    description: Token used to read the pull request and to comment
+    default: ${{ github.token }}
+outputs:
+  report:
+    description: Path of the Markdown report
+    value: ${{ steps.report.outputs.report }}
+runs:
+  using: composite
+  steps:
+    - uses: shivammathur/setup-php@v2
+      with:
+        php-version: '8.4'
+        coverage: none
+        tools: composer
+
+    - id: report
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        REPOSITORY: ${{ inputs.repository }}
+        PULL_REQUEST: ${{ inputs.pull-request }}
+        MODES: ${{ inputs.modes }}
+        ACTION_DIR: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        if ! [[ "$PULL_REQUEST" =~ ^[0-9]+$ ]]; then
+          echo "::error::Not a pull request number"
+          exit 1
+        fi
+        work="$(mktemp -d "$RUNNER_TEMP/sentinel-XXXXXX")"
+        head="$(gh api "repos/$REPOSITORY/pulls/$PULL_REQUEST" --jq .head.sha)"
+        base="$(gh api "repos/$REPOSITORY/pulls/$PULL_REQUEST" --jq .base.sha)"
+        from="$(gh api "repos/$REPOSITORY/compare/$base...$head" --jq .merge_base_commit.sha)"
+
+        # The token goes in through the environment, so it is in no command line or config file.
+        export GIT_CONFIG_COUNT=1
+        export GIT_CONFIG_KEY_0="http.$GITHUB_SERVER_URL/.extraheader"
+        GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+        export GIT_CONFIG_VALUE_0
+        git init --quiet --bare "$work/repo"
+        git -C "$work/repo" fetch --quiet --depth=1 --no-tags "$GITHUB_SERVER_URL/$REPOSITORY.git" "$from" "$head"
+        unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
+
+        composer require --quiet --no-interaction --no-plugins --no-scripts --working-dir="$work" symfony/yaml:^7.3 symfony/process:^7.3
+        php "$ACTION_DIR/bin/pr-impact.php" --repo="$work/repo" --base="$from" --head="$head" \
+          --modes="$MODES" --autoload="$work/vendor/autoload.php" > "$work/report.md"
+        cat "$work/report.md" >> "$GITHUB_STEP_SUMMARY"
+        echo "report=$work/report.md" >> "$GITHUB_OUTPUT"
+
+    - if: inputs.comment == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        REPOSITORY: ${{ inputs.repository }}
+        PULL_REQUEST: ${{ inputs.pull-request }}
+        REPORT: ${{ steps.report.outputs.report }}
+      run: |
+        set -euo pipefail
+        # Only a comment a bot wrote is updated; anyone can paste the marker.
+        existing="$(gh api --paginate "repos/$REPOSITORY/issues/$PULL_REQUEST/comments" \
+          --jq '.[] | select(.user.type == "Bot" and (.body | startswith("<!-- sentinel-impact -->"))) | .id' | head -n 1)"
+        if [ -n "$existing" ]; then
+          gh api --silent --method PATCH "repos/$REPOSITORY/issues/comments/$existing" -F body=@"$REPORT"
+        else
+          gh api --silent --method POST "repos/$REPOSITORY/issues/$PULL_REQUEST/comments" -F body=@"$REPORT"
+        fi

@@ -6,9 +6,12 @@
 # must approve the pack before any rule raises findings, and again after any edit.
 #
 # File rules with no criteria take them from the module's criteria map.
+#
+# A rule with to_value also checks the installed setting on every full scan, so a
+# setting that was already off when Sentinel was installed is raised too.
 pack:
   name: onc-certified-criteria
-  version: 3
+  version: 4
   mode: us_onc
   title: Certified criteria change control (US ONC starter pack)
 
@@ -91,6 +94,17 @@ rules:
     modes:
       us_onc: { criteria: ["(a)(5)"], test_tool: manual, sed_review: true, obligation: "Run the demographics test procedure (USCDI elements and code sets); review the SED evidence." }
 
+  - id: ONC-FHX-CODE
+    version: 1
+    hazard_area: patient_history
+    title: Patient history code changed
+    watch: { source: file, targets: [interface/patient_file/history/] }
+    suggest:
+      severity: significant
+      hazard: "Family health history is saved or shown differently, so an inherited risk is missed."
+    modes:
+      us_onc: { criteria: ["(a)(12)"], test_tool: manual, obligation: "Run the family health history test procedure." }
+
   - id: ONC-DEVICE-CODE
     version: 1
     hazard_area: implantable_devices
@@ -114,12 +128,12 @@ rules:
       us_onc: { criteria: ["(h)(1)", "(b)(1)"], test_tool: direct, obligation: "Re-test Direct send and receive; review trust anchors." }
 
   - id: ONC-SECURITY-CODE
-    version: 1
+    version: 2
     hazard_area: privacy_security
     title: Authentication, access control, audit or encryption code changed
     watch:
       source: file
-      targets: [src/Common/Acl/, src/Common/Auth/, src/Common/Crypto/, src/Common/Logging/, src/Common/Session/, library/auth.inc.php]
+      targets: [src/Common/Acl/, src/Common/Auth/, src/Common/Crypto/, src/Common/Logging/, src/Common/Session/, library/auth.inc.php, interface/login/, interface/logview/]
     suggest:
       severity: significant
       hazard: "Someone sees or changes records they should not, or access to records is no longer audited."
@@ -127,10 +141,10 @@ rules:
       us_onc: { test_tool: manual, obligation: "Security review; confirm the audit log still records the required events." }
 
   - id: ONC-SCHEMA
-    version: 1
+    version: 2
     hazard_area: ehi_export
-    title: Database schema changed
-    watch: { source: file, targets: [sql/database.sql] }
+    title: Database schema or upgrade script changed
+    watch: { source: file, targets: [sql/], exclude: [sql/example_patient_data.sql, sql/example_patient_users.sql] }
     suggest:
       severity: minor
       hazard: "Data held in new or changed tables is left out of an electronic health information export."
@@ -284,6 +298,30 @@ rules:
     modes:
       us_onc: { criteria: ["(a)(1)", "(b)(1)"], test_tool: schematron, sed_review: true, obligation: "Check the route codes in a generated C-CDA validate and match what was prescribed." }
 
+  - id: ONC-ROUTE-SHARED
+    version: 1
+    hazard_area: medicines
+    title: Medication routes share one code
+    # Checks the list as it stands on every full scan; ONC-ROUTE covers changes.
+    # Some sharing is harmless (By Mouth and Per Oris); record why.
+    watch: { source: list, targets: [drug_route], existing: shared_code }
+    suggest:
+      severity: considerable
+      hazard: "Two routes with different meanings are sent as the same code (for example an eye route coded as intravenous), so the receiving system shows or dispenses the wrong one."
+    modes:
+      us_onc: { criteria: ["(a)(1)", "(b)(1)"], test_tool: schematron, sed_review: true, obligation: "Correct the codes, then check the route in a generated C-CDA matches what was prescribed." }
+
+  - id: ONC-DEM-SHARED
+    version: 1
+    hazard_area: patient_identification
+    title: Demographic options share one code
+    watch: { source: list, targets: [race, ethnicity, language, administrative_sex, sexual_orientation, gender_identity, pronoun], existing: shared_code }
+    suggest:
+      severity: significant
+      hazard: "Two different answers are sent as the same code, so the receiver records something the patient did not say."
+    modes:
+      us_onc: { criteria: ["(a)(5)", "(b)(1)", "(g)(10)"], test_tool: manual, obligation: "Correct the codes, then check them against the USCDI code sets in demographics, C-CDA and FHIR output." }
+
   - id: ONC-DEM-LISTS
     version: 1
     hazard_area: patient_identification
@@ -318,3 +356,82 @@ rules:
       hazard: "Codes are added, retired or remapped, so a coded entry or measure value set changes meaning."
     modes:
       us_onc: { criteria: ["(b)(1)", "(c)(1)", "(g)(10)"], test_tool: manual, obligation: "Spot-check coded output (C-CDA, FHIR, QRDA) against the new release." }
+
+  - id: ONC-MODULE
+    version: 1
+    hazard_area: modules
+    title: Custom module in use or changed
+    # "existing: present" raises each enabled module once, so it is assessed
+    # against the certified product before the installation is relied on.
+    watch:
+      source: module
+      where: { enabled: "1" }
+      existing: present
+    fields: [enabled, version, code]
+    suggest:
+      severity: significant
+      hazard: "A module changes how a certified capability behaves, or adds one the certification does not cover, and nobody has checked it."
+    modes:
+      us_onc: { criteria: ["(g)(4)"], test_tool: manual, obligation: "Decide whether the module changes or replaces a certified capability (for example prescribing, orders, export or the API). If it does, re-test those criteria and record the result." }
+
+  - id: ONC-UNCLASSIFIED
+    version: 1
+    hazard_area: unclassified
+    title: Code no certified-criteria rule covers changed
+    # "fallback" applies only when no other US ONC rule matches. Findings are
+    # grouped by the most specific target below, not raised per file. "exclude"
+    # lists what is judged to have no part in a certified criterion. Review it
+    # when approving this pack.
+    watch:
+      source: file
+      fallback: true
+      targets:
+        - apis/
+        - ccdaservice/
+        - controllers/
+        - interface/
+        - interface/forms/
+        - interface/main/
+        - interface/modules/
+        - interface/patient_file/
+        - library/
+        - library/ajax/
+        - library/classes/
+        - oauth2/
+        - src/
+        - src/FHIR/
+        - src/RestControllers/
+        - src/Services/
+        - templates/
+      exclude:
+        - interface/billing/
+        - interface/fax/
+        - interface/language/
+        - interface/pic/
+        - interface/product_registration/
+        - interface/themes/
+        - library/edihistory/
+        - library/fonts/
+        - library/MedEx/
+        - library/smarty/
+        - library/classes/fpdf/
+        - library/classes/smtp/
+        - library/classes/thumbnail/
+        - src/Billing/
+        - src/DemoSeed/
+        - src/Menu/
+        - src/OeUI/
+        - src/PaymentProcessing/
+        - src/Services/ProductRegistrationService.php
+        - src/Tabs/
+        - src/Telemetry/
+        - src/USPS/
+        - templates/billing/
+        - templates/login/
+        - templates/payments/
+        - templates/product_registration/
+    suggest:
+      severity: minor
+      hazard: "Code whose part in a certified criterion has not been classified changed, so a change to a certified capability could go unreviewed."
+    modes:
+      us_onc: { criteria: ["(g)(4)"], test_tool: manual, obligation: "Decide whether the change reaches a certified capability. If it does, re-test that criterion and record the result." }

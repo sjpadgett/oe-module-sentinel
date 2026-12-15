@@ -13,7 +13,7 @@
         <input type="hidden" name="csrf_token_form" value="{{ csrf|attr }}">
         <input type="hidden" name="kind" value="{{ kind|attr }}">
         <h6>{{ title|xlt }}</h6>
-        <p class="small text-muted">{{ "Signing records a fingerprint of the report for this period and the installed OpenEMR version. A safety change report also records the system it covers, so Readiness can tell when it is out of date."|xlt }}</p>
+        <p class="small text-muted">{{ "Signing records a fingerprint of the report for this period, the installed OpenEMR version and the system the report covers, so Readiness can tell when it is out of date."|xlt }}</p>
         <div class="form-row">
             <div class="col"><input type="date" name="from" value="{{ from|attr }}" class="form-control form-control-sm"></div>
             <div class="col"><input type="date" name="to" value="{{ to|attr }}" class="form-control form-control-sm"></div>

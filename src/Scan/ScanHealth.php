@@ -17,6 +17,8 @@ namespace OpenEMR\Modules\Sentinel\Scan;
 use OpenEMR\Common\Database\QueryUtils;
 use OpenEMR\Modules\Sentinel\Domain\ModeId;
 use OpenEMR\Modules\Sentinel\Domain\ScanTrigger;
+use OpenEMR\Modules\Sentinel\Modes\Readiness\CheckResult;
+use OpenEMR\Modules\Sentinel\Modes\Readiness\CheckStatus;
 use OpenEMR\Modules\Sentinel\Rules\RulePackRepository;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\RowValue;
 use Psr\Clock\ClockInterface;
@@ -30,6 +32,28 @@ final readonly class ScanHealth
         private RulePackRepository $rulePacks,
         private ClockInterface $clock,
     ) {
+    }
+
+    /**
+     * The readiness check that scans are running and every pack of a mode is approved.
+     */
+    public function check(ModeId $mode): CheckResult
+    {
+        $problems = $this->problems($mode);
+        return $problems === []
+            ? new CheckResult(CheckStatus::Met, sprintf('A full scan completed in the last %d hours and every rule pack is approved.', self::MAX_AGE_HOURS))
+            : new CheckResult(CheckStatus::Gap, implode(' ', $problems));
+    }
+
+    /**
+     * Met, but only while scanning works: no findings means little otherwise.
+     */
+    public function metIfCurrent(ModeId $mode, string $detail): CheckResult
+    {
+        $problems = $this->problems($mode);
+        return $problems === []
+            ? new CheckResult(CheckStatus::Met, $detail)
+            : new CheckResult(CheckStatus::NotChecked, $detail . ' This cannot be relied on: ' . implode(' ', $problems));
     }
 
     /**

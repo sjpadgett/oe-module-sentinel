@@ -14,6 +14,8 @@ declare(strict_types=1);
 
 namespace OpenEMR\Modules\Sentinel\Upgrade;
 
+use OpenEMR\Modules\Sentinel\Rules\Rule;
+
 final readonly class ImpactReport
 {
     /**
@@ -90,5 +92,25 @@ final readonly class ImpactReport
         }
         uksort($out, strnatcmp(...));
         return $out;
+    }
+
+    /**
+     * Files only a fallback rule covers, counted by the directory its findings are filed under.
+     *
+     * @return list<array{rule: Rule, directory: string, files: int}>
+     */
+    public function unclassified(): array
+    {
+        $out = [];
+        foreach ($this->hits as $hit) {
+            if ($hit->rule->fallback) {
+                $directory = $hit->rule->findingKey($hit->change);
+                $id = $hit->rule->id . ' ' . $directory;
+                $out[$id] ??= ['rule' => $hit->rule, 'directory' => $directory, 'files' => 0];
+                $out[$id]['files']++;
+            }
+        }
+        ksort($out);
+        return array_values($out);
     }
 }

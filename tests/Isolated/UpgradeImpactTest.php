@@ -153,26 +153,26 @@ final class UpgradeImpactTest extends TestCase
         $base = new ReleaseManifest('8.1.0', '', [
             'src/Services/Cda/Gen.php' => $h('a'),
             'src/Services/Cda/Old.php' => $h('a'),
-            'library/x.php' => $h('a'),
-            'interface/y.php' => $h('a'),
+            'interface/billing/x.php' => $h('a'),
+            'interface/billing/y.php' => $h('a'),
         ]);
         $script = new UpgradeScript('8_1_0-to-8_2_0_upgrade.sql', '8.1.0', '8.2.0', (new SqlTouchParser())->parse(self::SQL)['touches'], ['new_table']);
         $target = new ReleaseManifest('8.2.0', '', [
             'src/Services/Cda/Gen.php' => $h('b'),
             'src/Services/Cda/New.php' => $h('c'),
-            'library/x.php' => $h('b'),
-            'interface/y.php' => $h('a'),
+            'interface/billing/x.php' => $h('b'),
+            'interface/billing/y.php' => $h('a'),
         ], [$script->name => $script]);
-        $installed = ['src/Services/Cda/Gen.php' => $h('e'), 'src/Services/Cda/Old.php' => $h('a'), 'library/x.php' => $h('a'), 'interface/y.php' => $h('f')];
+        $installed = ['src/Services/Cda/Gen.php' => $h('e'), 'src/Services/Cda/Old.php' => $h('a'), 'interface/billing/x.php' => $h('a'), 'interface/billing/y.php' => $h('f')];
 
         $packs = [self::pack('uk_eu/uk-medicines-allergies.yaml'), self::pack('us_onc/onc-certified-criteria.yaml')];
         $policies = new ModePolicies([ModeId::UsOnc->value => new UsOncPolicy(new CriteriaMap(), new TestResultRepository(), new SettingsRepository())]);
         $report = (new UpgradeImpact(new RuleMatcher(), $policies))->analyse('8.1.0', $installed, $base, $target, $packs, new \DateTimeImmutable('2026-12-07'));
 
         self::assertSame(['modified' => 2, 'added' => 1, 'removed' => 1], $report->fileCounts);
-        self::assertSame(['interface/y.php', 'src/Services/Cda/Gen.php'], $report->localChanges);
+        self::assertSame(['interface/billing/y.php', 'src/Services/Cda/Gen.php'], $report->localChanges);
         // y.php is the same in both releases, but the upgrade still reverts the local edit
-        self::assertSame(['interface/y.php', 'src/Services/Cda/Gen.php'], $report->conflicts);
+        self::assertSame(['interface/billing/y.php', 'src/Services/Cda/Gen.php'], $report->conflicts);
         self::assertSame(['8_1_0-to-8_2_0_upgrade.sql'], $report->scripts);
         self::assertSame(['new_table'], $report->schemaTables);
         self::assertSame(2, $report->unmatchedFiles);
@@ -200,6 +200,17 @@ final class UpgradeImpactTest extends TestCase
         self::assertArrayHasKey('(b)(1)', $report->byCriterion());
         self::assertArrayHasKey('medicines', $report->byHazardArea());
         self::assertCount(count($report->hits), [...$report->fileHits(), ...$report->configHits()]);
+    }
+
+    public function testFilesOnlyAFallbackRuleCoversAreCountedByDirectory(): void
+    {
+        $files = static fn (string $c): array => array_fill_keys(['library/a.php', 'library/b.php', 'library/ajax/c.php', 'src/Rx/d.php'], str_repeat($c, 64));
+        $base = new ReleaseManifest('8.1.0', '', $files('a'));
+        $report = (new UpgradeImpact(new RuleMatcher(), new ModePolicies()))->analyse('8.1.0', $base->files, $base, new ReleaseManifest('8.2.0', '', $files('b')), [self::pack('uk_eu/uk-medicines-allergies.yaml'), self::pack('uk_eu/uk-clinical-safety-core.yaml')], new \DateTimeImmutable('2026-12-07'));
+        self::assertSame(
+            [['CODE-UNCLASSIFIED', 'library/', 2], ['CODE-UNCLASSIFIED', 'library/ajax/', 1]],
+            array_map(static fn (array $g): array => [$g['rule']->id, $g['directory'], $g['files']], $report->unclassified()),
+        );
     }
 
     public function testRevertedLocalEditIsPredictedAndUnplacedStatementsAreListed(): void

@@ -45,19 +45,23 @@ final readonly class ReportCurrency
      *
      * @return ?SafetySnapshot null when no scan has completed, so there is nothing to bind a report to
      */
-    public function snapshot(string $to): ?SafetySnapshot
+    public function snapshot(ModeId $mode, string $to): ?SafetySnapshot
     {
         if ($this->state->lastScanStartedAt() === null) {
             return null;
         }
-        return new SafetySnapshot($this->state->lastChangeId($to), $this->state->fingerprints(), self::hashes($this->packs()));
+        return new SafetySnapshot($this->state->lastChangeId($to), $this->state->fingerprints(), self::hashes($this->rulePacks->active([$mode])));
     }
 
-    public function check(): CheckResult
+    /**
+     * Whether a mode's signed report still covers the installed system.
+     */
+    public function check(ModeId $mode): CheckResult
     {
-        $signed = $this->reports->signedSafetyReports($this->openemrVersion);
+        $kind = ReportKind::forMode($mode);
+        $signed = $this->reports->signedReports($kind, $this->openemrVersion);
         if ($signed === []) {
-            return new CheckResult(CheckStatus::Gap, 'No signed safety change report for OpenEMR ' . $this->openemrVersion . '.');
+            return new CheckResult(CheckStatus::Gap, 'No signed ' . $kind->label() . ' for OpenEMR ' . $this->openemrVersion . '.');
         }
         // The report reaching furthest into the change history, not the last one signed: signing an older period again covers less.
         $signedAt = '';
@@ -71,11 +75,11 @@ final readonly class ReportCurrency
         if ($snapshot === null) {
             return new CheckResult(CheckStatus::Partial, 'The report was signed before Sentinel recorded what a report covers. Sign a new one.');
         }
-        $packs = $this->packs();
+        $packs = $this->rulePacks->active([$mode]);
         $changedSources = [];
         $reviewed = 0;
         $unreviewed = 0;
-        $reviews = $this->findings->reviews(ModeId::UkEu);
+        $reviews = $this->findings->reviews($mode);
         foreach ($this->state->changesAfter($snapshot->lastChangeId) as ['id' => $id, 'detected_at' => $detectedAt, 'change' => $change]) {
             if ($change->kind !== ChangeKind::Existing) {
                 $changedSources[$change->source->value] = true;
@@ -88,12 +92,13 @@ final readonly class ReportCurrency
             }
         }
         return self::evaluate(
+            $kind,
             $signedAt,
             $unreviewed,
             $reviewed,
             self::hashes($packs) !== $snapshot->packs,
             self::unexplained($snapshot->fingerprints, $this->state->fingerprints(), array_keys($changedSources)),
-            $this->health->problems(ModeId::UkEu),
+            $this->health->problems($mode),
         );
     }
 
@@ -101,18 +106,18 @@ final readonly class ReportCurrency
      * @param list<string> $unexplained watched sources whose fingerprint differs although no change was recorded
      * @param list<string> $problems    reasons scanning may have missed something
      */
-    public static function evaluate(string $signedAt, int $unreviewed, int $reviewed, bool $packsChanged, array $unexplained, array $problems): CheckResult
+    public static function evaluate(ReportKind $kind, string $signedAt, int $unreviewed, int $reviewed, bool $packsChanged, array $unexplained, array $problems): CheckResult
     {
         $detail = 'Signed ' . $signedAt . '. ';
         if ($unreviewed > 0) {
-            return new CheckResult(CheckStatus::Gap, $detail . sprintf('%d clinically relevant change(s) since are not signed off; %d are.', $unreviewed, $reviewed));
+            return new CheckResult(CheckStatus::Gap, $detail . sprintf('%d %s change(s) since are not signed off; %d are.', $unreviewed, $kind->relevance(), $reviewed));
         }
         if ($problems !== []) {
             return new CheckResult(CheckStatus::NotChecked, $detail . 'Whether it is still current cannot be confirmed. ' . implode(' ', $problems));
         }
         $reasons = [];
         if ($reviewed > 0) {
-            $reasons[] = sprintf('%d clinically relevant change(s) since have been signed off but are not in a signed report.', $reviewed);
+            $reasons[] = sprintf('%d %s change(s) since have been signed off but are not in a signed report.', $reviewed, $kind->relevance());
         }
         if ($packsChanged) {
             $reasons[] = 'The approved rule packs have changed since.';
@@ -122,7 +127,7 @@ final readonly class ReportCurrency
             $reasons[] = 'What Sentinel watches has changed since (' . implode(', ', $labels) . ').';
         }
         return $reasons === []
-            ? new CheckResult(CheckStatus::Met, $detail . 'No clinically relevant change since.')
+            ? new CheckResult(CheckStatus::Met, $detail . 'No ' . $kind->relevance() . ' change since.')
             : new CheckResult(CheckStatus::Partial, $detail . implode(' ', $reasons) . ' Sign a new report.');
     }
 
@@ -151,7 +156,7 @@ final readonly class ReportCurrency
      *
      * @param list<RulePack> $packs
      * @param array{items: array<string, string>, changes: array<int, array<string, bool>>} $reviews see FindingRepository::reviews()
-     * @return ?bool null when the change is not clinically relevant
+     * @return ?bool null when no rule of the mode covers the change
      */
     private function reviewed(int $id, string $detectedAt, Change $change, array $packs, array $reviews): ?bool
     {
@@ -167,14 +172,6 @@ final readonly class ReportCurrency
             }
         }
         return $hits === [] ? null : true;
-    }
-
-    /**
-     * @return list<RulePack>
-     */
-    private function packs(): array
-    {
-        return $this->rulePacks->active([ModeId::UkEu]);
     }
 
     /**

@@ -68,6 +68,9 @@ final class ImpactCommand extends Command
         foreach ($report->byHazardArea() as $area => $hits) {
             $output->writeln(sprintf('%s (%d)', $area, count($hits)));
             foreach ($hits as $hit) {
+                if ($hit->rule->fallback) {
+                    continue; // counted by directory below
+                }
                 $output->writeln(sprintf(
                     '  %-18s %-8s %s%s%s',
                     $hit->rule->id,
@@ -77,6 +80,9 @@ final class ImpactCommand extends Command
                     $hit->criteria === [] ? '' : '  ' . implode(' ', $hit->criteria),
                 ));
             }
+        }
+        foreach ($report->unclassified() as $group) {
+            $output->writeln(sprintf('  %-18s %s  %d file(s)', $group['rule']->id, $group['directory'], $group['files']));
         }
         if ($report->hits === []) {
             $output->writeln('No approved rule is triggered by this upgrade.');

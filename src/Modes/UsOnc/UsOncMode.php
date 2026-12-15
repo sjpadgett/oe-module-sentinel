@@ -25,6 +25,8 @@ use OpenEMR\Modules\Sentinel\Modes\Readiness\CheckMethod;
 use OpenEMR\Modules\Sentinel\Modes\Readiness\CheckResult;
 use OpenEMR\Modules\Sentinel\Modes\Readiness\CheckStatus;
 use OpenEMR\Modules\Sentinel\Modes\Readiness\ReadinessCheck;
+use OpenEMR\Modules\Sentinel\Reports\ReportCurrency;
+use OpenEMR\Modules\Sentinel\Scan\ScanHealth;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\CodeScanner;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\RowValue;
 use OpenEMR\Modules\Sentinel\Settings\SettingsRepository;
@@ -59,6 +61,8 @@ final readonly class UsOncMode implements ModeInterface
         private ManifestStore $manifests,
         private CriteriaMap $map,
         private TestResultRepository $results,
+        private ReportCurrency $currency,
+        private ScanHealth $health,
     ) {
     }
 
@@ -84,6 +88,8 @@ final readonly class UsOncMode implements ModeInterface
             new ReadinessCheck('ONC-07', 'Standardized API (g)(10)', 'Every enabled SMART app has been reviewed', 'Attestation, with enabled app and write-scope counts', CheckMethod::Attest, $this->smartApps(...)),
             new ReadinessCheck('ONC-08', 'Real World Testing', 'This year\'s RWT plan is submitted and results are being collected', 'Attestation, with this year\'s criterion changes and re-tests', CheckMethod::Attest, $this->realWorldTesting(...)),
             new ReadinessCheck('ONC-09', 'Quality management (g)(4)', 'Rule pack approvals and review history exist as QMS evidence', 'Sentinel approvals, finding history and re-test records', CheckMethod::Auto, $this->qmsEvidence(...)),
+            new ReadinessCheck('ONC-10', 'Change control', 'A signed certified-criteria change report covers the installed system as it is now', 'Signed Sentinel reports, and the changes recorded since', CheckMethod::Auto, fn (): CheckResult => $this->currency->check(ModeId::UsOnc)),
+            new ReadinessCheck('ONC-11', 'Change control', 'Scans are running and every rule pack is approved', 'Scan history and rule pack approvals', CheckMethod::Auto, fn (): CheckResult => $this->health->check(ModeId::UsOnc)),
         ];
         foreach (self::SAFER_GUIDES as $id => $guide) {
             $checks[] = new ReadinessCheck($id, 'SAFER Guides (2025)', 'Annual self-assessment: ' . $guide, 'Attestation by the person who led the assessment', CheckMethod::Attest, static fn (): CheckResult => new CheckResult(CheckStatus::NotChecked, ''));
@@ -143,7 +149,8 @@ final readonly class UsOncMode implements ModeInterface
         }
         $changed = [...$diff['modified'], ...$diff['missing'], ...$diff['added']];
         if ($changed === []) {
-            return new CheckResult($versionNote === '' ? CheckStatus::Met : CheckStatus::Partial, sprintf('All %d files match the release manifest signed by "%s".', count($manifest->files), $manifest->signedBy) . $versionNote);
+            $detail = sprintf('All %d files match the release manifest signed by "%s".', count($manifest->files), $manifest->signedBy) . $versionNote;
+            return $versionNote === '' ? $this->health->metIfCurrent(ModeId::UsOnc, $detail) : new CheckResult(CheckStatus::Partial, $detail);
         }
         $criteria = [];
         foreach ($changed as $path) {
@@ -188,7 +195,7 @@ final readonly class UsOncMode implements ModeInterface
         return match (true) {
             $high > 0 => new CheckResult(CheckStatus::Gap, $detail),
             $unassessed > 0 || $overdue > 0 || $awaitingRetest > 0 => new CheckResult(CheckStatus::Partial, $detail),
-            default => new CheckResult(CheckStatus::Met, $detail),
+            default => $this->health->metIfCurrent(ModeId::UsOnc, $detail),
         };
     }
 
@@ -310,7 +317,9 @@ final readonly class UsOncMode implements ModeInterface
             }
         }
         $detail = sprintf('%d SED-relevant finding(s) not yet assessed; %d with SED evidence to update.', $unassessed, $pending);
-        return new CheckResult($unassessed + $pending === 0 ? CheckStatus::Met : CheckStatus::Partial, $detail);
+        return $unassessed + $pending === 0
+            ? $this->health->metIfCurrent(ModeId::UsOnc, $detail)
+            : new CheckResult(CheckStatus::Partial, $detail);
     }
 
     private function auditLogging(): CheckResult

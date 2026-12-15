@@ -80,16 +80,7 @@
 </table>
 
 <h2>4. {{ "System covered"|xlt }}</h2>
-{% if snapshot %}
-<p>{{ "This report covers changes up to number"|xlt }} {{ snapshot.lastChangeId|text }}. {{ "A later clinically relevant change means it no longer describes the installed system."|xlt }}</p>
-<table>
-    <tr><th>{{ "Watched source or rule pack"|xlt }}</th><th>{{ "Fingerprint (SHA-256)"|xlt }}</th></tr>
-    {% for source, hash in snapshot.fingerprints %}<tr><td>{{ source|text }}</td><td>{{ hash|text }}</td></tr>{% endfor %}
-    {% for pack, hash in snapshot.packs %}<tr><td>{{ pack|text }}</td><td>{{ hash|text }}</td></tr>{% endfor %}
-</table>
-{% else %}
-<p>{{ "No scan has completed, so the system covered is not recorded. This report cannot be signed yet."|xlt }}</p>
-{% endif %}
+{% include "sentinel/_system_covered.html.twig" %}
 <p class="meta">{{ "Sentinel provides evidence for the Clinical Safety Officer. It does not decide whether a change is safe, and does not by itself make an organisation compliant with DCB0129 or DCB0160."|xlt }}</p>
 </body>
 </html>

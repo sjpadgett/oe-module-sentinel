@@ -226,10 +226,12 @@ final readonly class UpgradeImpact
     }
 
     /**
+     * The rules a change triggers, with the US ONC criteria each maps it to.
+     *
      * @param list<RulePack> $packs
      * @return list<ImpactHit>
      */
-    private function hitsFor(Change $change, string $script, array $packs, \DateTimeImmutable $now): array
+    public function hitsFor(Change $change, string $script, array $packs, \DateTimeImmutable $now): array
     {
         $hits = [];
         foreach ($this->matcher->matchPacks($change, $packs) as ['pack' => $pack, 'rule' => $rule]) {

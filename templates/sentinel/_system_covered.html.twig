@@ -1,0 +1,19 @@
+{#
+ # The system a signed report covers; included by the safety change and certified-criteria reports.
+ #
+ # @package   OpenEMR
+ # @link      https://www.open-emr.org
+ # @author    Jerry Padgett <sjpadgett@gmail.com>
+ # @copyright Copyright (c) 2026 Jerry Padgett <sjpadgett@gmail.com>
+ # @license   https://github.com/openemr/openemr/blob/master/LICENSE GNU General Public License 3
+ #}
+{% if snapshot %}
+<p>{{ "This report covers changes up to number"|xlt }} {{ snapshot.lastChangeId|text }}. {{ "A later change that a rule covers means it no longer describes the installed system."|xlt }}</p>
+<table>
+    <tr><th>{{ "Watched source or rule pack"|xlt }}</th><th>{{ "Fingerprint (SHA-256)"|xlt }}</th></tr>
+    {% for source, hash in snapshot.fingerprints %}<tr><td>{{ source|text }}</td><td>{{ hash|text }}</td></tr>{% endfor %}
+    {% for pack, hash in snapshot.packs %}<tr><td>{{ pack|text }}</td><td>{{ hash|text }}</td></tr>{% endfor %}
+</table>
+{% else %}
+<p>{{ "No scan has completed, so the system covered is not recorded. This report cannot be signed yet."|xlt }}</p>
+{% endif %}

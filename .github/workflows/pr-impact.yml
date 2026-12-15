@@ -1,0 +1,28 @@
+# Reports on one OpenEMR pull request, by hand: Actions > Pull request impact >
+# Run workflow. The report goes to the job summary. Nothing is posted on the
+# pull request, and this workflow's token could not do it.
+name: Pull request impact
+
+on:
+  workflow_dispatch:
+    inputs:
+      pull-request:
+        description: openemr/openemr pull request number
+        required: true
+      modes:
+        description: Rule packs to use
+        default: uk_eu,us_onc
+
+permissions:
+  contents: read
+
+jobs:
+  impact:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./
+        with:
+          repository: openemr/openemr
+          pull-request: ${{ inputs.pull-request }}
+          modes: ${{ inputs.modes }}
