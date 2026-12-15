@@ -1,6 +1,6 @@
 # Reports on one OpenEMR pull request, by hand: Actions > Pull request impact >
-# Run workflow. The report goes to the job summary. Nothing is posted on the
-# pull request, and this workflow's token could not do it.
+# Run workflow. The report goes to the job summary and a downloadable file.
+# Nothing is posted on the pull request, and this workflow's token could not do it.
 name: Pull request impact
 
 on:
@@ -22,7 +22,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./
+        id: impact
         with:
           repository: openemr/openemr
           pull-request: ${{ inputs.pull-request }}
           modes: ${{ inputs.modes }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: impact-report-${{ inputs.pull-request }}
+          path: ${{ steps.impact.outputs.report }}

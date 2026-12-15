@@ -473,7 +473,8 @@ from one that does.
 
 **On GitHub, for any OpenEMR pull request**: run the
 [Pull request impact](.github/workflows/pr-impact.yml) workflow in this repository
-with its number. The report goes to the job summary; nothing is posted.
+with its number. The report goes to the job summary and a downloadable file;
+nothing is posted.
 
 **On every pull request** of a repository, add a workflow:
 
