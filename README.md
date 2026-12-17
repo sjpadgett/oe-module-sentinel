@@ -21,7 +21,7 @@ whether a change is safe or still conformant. It does not by itself make an
 organisation compliant with DCB0129, DCB0160 or the ONC Health IT Certification
 Program. CHPL is authoritative for the certified criteria.
 
-Status: **0.7.0, phases 1–5** (the base engine, the UK & EU mode, the US ONC
+Status: **0.7.1, phases 1–5** (the base engine, the UK & EU mode, the US ONC
 mode, pre-upgrade impact, and immediate detection with the clinical task list),
 plus pull request reports and operational surveillance.
 
@@ -110,8 +110,9 @@ or a code mapping was clinically right to begin with; that takes a reviewer.
    the re-test table, and 0.3.0 adds the pre-upgrade finding columns. 0.4.0
    needs no database change, 0.4.1 gives each global setting its own state
    scope, 0.5.0 records what each signed report covers, and 0.7.0 adds the
-   surveillance results. Version 4 of the UK and US ONC packs, and the two
-   surveillance packs new in 0.7.0, need approving.
+   surveillance results. 0.7.1 needs no database change. The two surveillance
+   packs new in 0.7.0, and version 5 of `uk-clinical-safety-core` and
+   `onc-certified-criteria` in 0.7.1, need approving.
 2. **Open it** from **Admin → Clinical Safety Sentinel**.
 3. **Settings.** Tick the modes you need. Choose the Clinical Safety Officer and
    their registration number. Adjust the decision deadlines if your clinical risk
@@ -560,7 +561,7 @@ jobs:
   impact:
     runs-on: ubuntu-latest
     steps:
-      - uses: sjpadgett/oe-module-sentinel@v0.7.0
+      - uses: sjpadgett/oe-module-sentinel@v0.7.1
         with:
           comment: true
 ```
