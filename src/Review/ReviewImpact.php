@@ -63,7 +63,7 @@ final readonly class ReviewImpact
                 $modules[$module] = ($modules[$module] ?? 0) + 1;
                 continue;
             }
-            if (!CodeScanner::watches($path)) {
+            if (!CodeScanner::watches($path) && !self::isBrowserCode($path)) {
                 $unwatched++;
                 continue;
             }
@@ -111,6 +111,16 @@ final readonly class ReviewImpact
             $tables,
             array_values(array_unique($unplaced)),
         );
+    }
+
+    /**
+     * Browser code OpenEMR serves from public/js/. A scan of an installed system
+     * leaves it out, so the baselines and signed release manifests do not cover
+     * it, but a change to it can still be a hazard.
+     */
+    private static function isBrowserCode(string $path): bool
+    {
+        return str_starts_with($path, 'public/js/') && str_ends_with($path, '.js');
     }
 
     /**

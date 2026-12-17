@@ -11,7 +11,7 @@
 # setting that was already off when Sentinel was installed is raised too.
 pack:
   name: onc-certified-criteria
-  version: 4
+  version: 5
   mode: us_onc
   title: Certified criteria change control (US ONC starter pack)
 
@@ -93,6 +93,40 @@ rules:
       hazard: "Demographics are stored or shown differently, so a patient could be misidentified or sent with the wrong coded race, ethnicity or sex."
     modes:
       us_onc: { criteria: ["(a)(5)"], test_tool: manual, sed_review: true, obligation: "Run the demographics test procedure (USCDI elements and code sets); review the SED evidence." }
+
+  - id: ONC-PATIENT-CONTEXT
+    version: 1
+    hazard_area: patient_identification
+    title: Code that sets or shows the open patient changed
+    # The code that decides which patient and encounter are open, and shows them.
+    # "src/Tabs/Patient" is a prefix: the patient bar, name and tabs, not the
+    # general tab code beside them. Installed systems are not scanned for
+    # public/js/; only pull request reports read it.
+    watch:
+      source: file
+      targets:
+        - library/pid.inc.php
+        - library/encounter.inc.php
+        - library/ajax/set_pt.php
+        - library/ajax/unset_session_ajax.php
+        - src/Common/Session/PatientSessionUtil.php
+        - src/Common/Session/EncounterSessionUtil.php
+        - src/Tabs/Patient
+        - interface/main/finder/
+        - interface/main/tabs/main.php
+        - interface/main/tabs/js/frame_proxies.js
+        - interface/main/tabs/js/patient_data_view_model.js
+        - interface/main/tabs/js/tabs_view_model.js
+        - interface/main/tabs/templates/patient_data_template.php
+        - public/js/patient-tabs/
+        - templates/interface/main/tabs/patient_
+        - templates/patient_finder/
+        - templates/patient_tabs/
+    suggest:
+      severity: major
+      hazard: "An order, note or result is entered in, or read from, the wrong patient's chart or encounter, because the open patient is not the one on the screen."
+    modes:
+      us_onc: { criteria: ["(a)(1)", "(a)(2)", "(a)(5)"], test_tool: manual, sed_review: true, obligation: "With two patients, switch between them while a form and an order are open, and confirm each saves to the right chart; run the CPOE and demographics test procedures; review the SED evidence and the SAFER Patient Identification guide." }
 
   - id: ONC-FHX-CODE
     version: 1

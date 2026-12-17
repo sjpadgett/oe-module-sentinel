@@ -233,13 +233,14 @@ Rule packs are YAML files. A pack only raises findings while its mode is enabled
   units, frequencies, dose forms, options that share a code, prescribing code, the allergy and drug-drug
   interaction check switches, the reaction, severity, outcome and allergen
   lists, and allergy code.
-- `rulepacks/uk_eu/uk-clinical-safety-core.yaml` (21 rules) covers result units
+- `rulepacks/uk_eu/uk-clinical-safety-core.yaml` (22 rules) covers result units
   and flags, vitals, lab order and result code, decision support, immunisations,
   C-CDA and FHIR, demographics, the date and time display format, duplicate
-  patient scoring and merge, terminology, questionnaires, the patient portal,
+  patient scoring and merge, the code that sets or shows the open patient, terminology, questionnaires, the patient portal,
   database scripts, custom modules, and any other code no rule covers.
-- `rulepacks/us_onc/onc-certified-criteria.yaml` (31 rules) covers C-CDA,
-  FHIR/SMART, CQM, decision support, order entry, demographics, family history,
+- `rulepacks/us_onc/onc-certified-criteria.yaml` (32 rules) covers C-CDA,
+  FHIR/SMART, CQM, decision support, order entry, demographics, the code that
+  sets or shows the open patient, family history,
   implantable devices, Direct, security code, database scripts (EHI export), the portal, audit,
   sign-in and API settings, the C-CDA, Direct and portal switches, clinical
   rules, DSI source attributes, SMART app registrations, route and USCDI
@@ -525,6 +526,8 @@ It reads more than file names:
 - **Setting defaults** changed in `library/globals.inc.php`, such as a safety
   check that would be off on a new installation.
 - **Custom modules**, as one entry each.
+- **Browser code** in `public/js/`. A scan of an installed system does not read
+  this folder, so there only a pull request report covers it.
 
 It shows what to review, not whether the change is safe. No site, database or
 approval is involved: it uses the rule packs in this repository as they are.

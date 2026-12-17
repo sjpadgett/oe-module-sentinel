@@ -51,6 +51,23 @@ final class ReviewImpactTest extends TestCase
         self::assertSame(['uk_eu' => ['src/Billing/Claim.php'], 'us_onc' => ['src/Billing/Claim.php']], $report->uncovered);
     }
 
+    public function testAChangeToTheOpenPatientIsReportedForBothModes(): void
+    {
+        $report = self::analyse([
+            'src/Common/Session/PatientSessionUtil.php' => ChangeKind::Modified,
+            'src/Tabs/PatientTabs/PatientTabGuard.php' => ChangeKind::Added,
+            'public/js/patient-tabs/patient-tabs.js' => ChangeKind::Added,
+            'public/js/collections_report.js' => ChangeKind::Modified,
+            'public/js/package.json' => ChangeKind::Modified,
+        ]);
+        self::assertSame(['ID-CONTEXT-CODE'], self::ids($report, ModeId::UkEu));
+        self::assertCount(3, self::rule($report, 'ID-CONTEXT-CODE')->items);
+        self::assertEqualsCanonicalizing(['ONC-SECURITY-CODE', 'ONC-PATIENT-CONTEXT'], self::ids($report, ModeId::UsOnc));
+        self::assertSame(['(a)(1)', '(a)(2)', '(a)(5)'], self::rule($report, 'ONC-PATIENT-CONTEXT')->criteria);
+        self::assertSame(['public/js/collections_report.js'], $report->uncovered['uk_eu']);
+        self::assertSame(1, $report->unwatched);
+    }
+
     public function testOnlyTheOptionWhoseCodeChangedIsReported(): void
     {
         $row = static fn (string $id, string $title, string $code): string => "INSERT INTO `list_options` (`list_id`, `option_id`, `title`, `codes`) VALUES ('drug_route', '$id', '$title', '$code');\n";
