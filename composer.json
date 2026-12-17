@@ -1,5 +1,5 @@
 {
-    "name": "openemr/oe-module-sentinel",
+    "name": "sjpadgett/oe-module-sentinel",
     "description": "Clinical Safety Sentinel: finds clinically relevant code and configuration changes in OpenEMR and routes them through a Clinical Safety Officer review (DCB0129/DCB0160).",
     "type": "openemr-module",
     "license": "GPL-3.0-or-later",

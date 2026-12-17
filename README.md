@@ -95,12 +95,32 @@ or a code mapping was clinically right to begin with; that takes a reviewer.
 
 ## Getting started
 
-1. **Install.** Clone the module into your OpenEMR install:
+1. **Install.** Use one of these:
 
-   ```sh
-   cd interface/modules/custom_modules
-   git clone https://github.com/sjpadgett/oe-module-sentinel.git
-   ```
+   - **ZIP.** Download `oe-module-sentinel-X.Y.Z.zip` from the
+     [latest release](https://github.com/sjpadgett/oe-module-sentinel/releases/latest)
+     and unzip it in `interface/modules/custom_modules/`. Don't use GitHub's
+     "Source code" ZIP: its folder has the wrong name.
+   - **Composer.** From the OpenEMR folder, run:
+
+     ```sh
+     composer require sjpadgett/oe-module-sentinel --update-no-dev
+     ```
+
+     OpenEMR's module installer puts it in the right folder. An OpenEMR upgrade
+     that replaces `composer.json` drops this entry, so run the command again
+     afterwards. Sentinel's data is in the database and is not affected.
+   - **Git**, for development:
+
+     ```sh
+     cd interface/modules/custom_modules
+     git clone https://github.com/sjpadgett/oe-module-sentinel.git
+     ```
+
+   The folder must be named `oe-module-sentinel`. Use the same method each time
+   you update. With the ZIP, delete the old folder first so no old files are left
+   behind. Keep your own rule packs, keys and manifests in
+   `sites/<site>/documents/sentinel/`, because an update replaces the module folder.
 
    Then in **Modules → Manage Modules**, register, install and enable it. The
    background service is registered during install and switched on when the

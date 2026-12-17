@@ -1,0 +1,51 @@
+# Attaches oe-module-sentinel-X.Y.Z.zip to each Sentinel release. GitHub's own
+# source ZIP unpacks to oe-module-sentinel-X.Y.Z, but OpenEMR needs the folder to
+# be named oe-module-sentinel. Files marked export-ignore in .gitattributes
+# (tests and developer files) are left out.
+#
+# To check a download:
+#   gh attestation verify oe-module-sentinel-X.Y.Z.zip -R sjpadgett/oe-module-sentinel
+name: Release ZIP
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  zip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the ZIP
+        id: build
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^Clinical Safety Sentinel v//p' info.txt)"
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::The tag is $TAG but info.txt says $version"
+            exit 1
+          fi
+          zip="oe-module-sentinel-$version.zip"
+          git archive --format=zip --prefix=oe-module-sentinel/ -o "$zip" HEAD
+          sha256sum "$zip" > "$zip.sha256"
+          cat "$zip.sha256"
+          echo "zip=$zip" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: ${{ steps.build.outputs.zip }}
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+          ZIP: ${{ steps.build.outputs.zip }}
+        run: gh release upload "$TAG" "$ZIP" "$ZIP.sha256" --clobber

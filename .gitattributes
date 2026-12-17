@@ -1,1 +1,10 @@
 * text=auto eol=lf
+
+# Left out of the release ZIP and Composer installs. action.yml stays: GitHub
+# downloads the action from the same archive.
+/.gitattributes export-ignore
+/.github export-ignore
+/.gitignore export-ignore
+/phpstan.neon.dist export-ignore
+/phpunit.xml export-ignore
+/tests export-ignore
