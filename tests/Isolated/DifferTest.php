@@ -93,6 +93,25 @@ final class DifferTest extends TestCase
         }
     }
 
+    public function testAnEmptyFieldSavedAsBlankInsteadOfNullIsNotAChange(): void
+    {
+        $option = static fn (?string $notes, string $activity = '1'): SnapshotItem => SnapshotItem::fromContent(
+            SourceType::ListOption,
+            'list:proc_res_abnormal',
+            'proc_res_abnormal/vhigh',
+            ['title' => 'Above upper panic limits', 'notes' => $notes, 'activity' => $activity],
+        );
+        $differ = new Differ();
+        $before = ['proc_res_abnormal/vhigh' => self::entry($option(null))];
+        $after = ['proc_res_abnormal/vhigh' => $option('')];
+        self::assertSame([], $differ->diff($before, $after));
+        self::assertSame([], $differ->widened($before, $after), 'kept as stored, so a signed report stays current');
+
+        $deactivated = ['proc_res_abnormal/vhigh' => $option('', '0')];
+        self::assertSame(['activity'], $differ->diff($before, $deactivated)[0]->changedFields);
+        self::assertSame(['notes'], $differ->diff($before, ['proc_res_abnormal/vhigh' => $option('Call the clinician')])[0]->changedFields);
+    }
+
     public function testContentHashIgnoresKeyOrder(): void
     {
         $a = SnapshotItem::fromContent(SourceType::GlobalSetting, 'global:x', 'x', ['a' => '1', 'b' => '2']);
