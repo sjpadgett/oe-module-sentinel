@@ -25,6 +25,21 @@ Status: **0.7.2, phases 1–5** (the base engine, the UK & EU mode, the US ONC
 mode, pre-upgrade impact, and immediate detection with the clinical task list),
 plus pull request reports and operational surveillance.
 
+## Demo videos
+
+An eight-part narrated tour, about 19 minutes in all, recorded on OpenEMR 8.6.0 with test data only. Each link downloads an MP4.
+
+| Part | Video | Length | Covers |
+|---|---|---|---|
+| 1 | [What Sentinel does](https://github.com/sjpadgett/oe-module-sentinel/releases/download/v0.7.2/sentinel-part-1-what-sentinel-does.mp4) | 2:32 | the job it automates, UK & EU and US ONC modes, settings, scans |
+| 2 | [Rule packs](https://github.com/sjpadgett/oe-module-sentinel/releases/download/v0.7.2/sentinel-part-2-rule-packs.mp4) | 2:32 | the five packs and 89 rules, how a rule reads, approving a pack |
+| 3 | [From a change to sign-off](https://github.com/sjpadgett/oe-module-sentinel/releases/download/v0.7.2/sentinel-part-3-change-to-sign-off.mp4) | 2:37 | a live list edit, the finding and who made it, assessment, control, refused self-sign-off, CSO sign-off |
+| 4 | [US ONC certification](https://github.com/sjpadgett/oe-module-sentinel/releases/download/v0.7.2/sentinel-part-4-us-onc-certification.mp4) | 2:02 | affected criteria, recording a re-test, certification lead approval, the ONC report |
+| 5 | [Already installed and surveillance](https://github.com/sjpadgett/oe-module-sentinel/releases/download/v0.7.2/sentinel-part-5-already-installed-and-surveillance.mp4) | 2:06 | safety settings already off, shared drug route codes, custom modules, the 11 surveillance checks |
+| 6 | [Readiness and reports](https://github.com/sjpadgett/oe-module-sentinel/releases/download/v0.7.2/sentinel-part-6-readiness-and-reports.mp4) | 2:11 | readiness checks, attestations, the hazard log, signing the safety change report |
+| 7 | [Upgrades and signed manifests](https://github.com/sjpadgett/oe-module-sentinel/releases/download/v0.7.2/sentinel-part-7-upgrades-and-manifests.mp4) | 1:28 | signed release manifests, local edits an upgrade would overwrite, pre-upgrade findings |
+| 8 | [Pull request reports](https://github.com/sjpadgett/oe-module-sentinel/releases/download/v0.7.2/sentinel-part-8-pull-request-reports.mp4) | 3:15 | what a pull request would change, posted as a report on the PR |
+
 ## How a change flows
 
 ```
@@ -40,6 +55,7 @@ US ONC adds: certification impact · SED review · re-test per criterion ·
 
 ## Contents
 
+- [Demo videos](#demo-videos)
 - [What it watches](#what-it-watches)
 - [Getting started](#getting-started)
 - [Try it in ten minutes](#try-it-in-ten-minutes)
