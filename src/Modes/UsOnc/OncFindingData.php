@@ -22,6 +22,7 @@ final readonly class OncFindingData
 {
     /**
      * @param list<string> $criteria affected 170.315 criteria, e.g. "(b)(1)"
+     * @param list<string> $safer    SAFER Guide IDs from UsOncMode::SAFER_GUIDES, e.g. "SAFER-PTID"
      */
     public function __construct(
         public array $criteria,
@@ -35,6 +36,7 @@ final readonly class OncFindingData
         public string $acbReference = '',
         public ?int $certApprovedBy = null,
         public ?string $certApprovedAt = null,
+        public array $safer = [],
     ) {
     }
 
@@ -61,7 +63,7 @@ final readonly class OncFindingData
             }
         }
         $sedReview = ($block['sed_review'] ?? null) === true || CriteriaMap::touchesSed($criteria);
-        return new self($criteria, $obligation, $tool, $sedReview, $year);
+        return new self($criteria, $obligation, $tool, $sedReview, $year, safer: self::saferIds($block['safer'] ?? []));
     }
 
     /**
@@ -84,6 +86,7 @@ final readonly class OncFindingData
             $str('acb_reference'),
             $int('cert_approved_by'),
             $str('cert_approved_at') === '' ? null : $str('cert_approved_at'),
+            self::saferIds($data['safer'] ?? []),
         );
     }
 
@@ -104,22 +107,55 @@ final readonly class OncFindingData
             'acb_reference' => $this->acbReference,
             'cert_approved_by' => $this->certApprovedBy,
             'cert_approved_at' => $this->certApprovedAt,
+            'safer' => $this->safer,
         ];
     }
 
     public function withAssessment(CertificationImpact $impact, ?bool $sedImpact, string $sedNote): self
     {
-        return new self($this->criteria, $this->obligation, $this->testTool, $this->sedReview, $this->rwtYear, $impact, $sedImpact, $sedNote, $this->acbReference, $this->certApprovedBy, $this->certApprovedAt);
+        return new self($this->criteria, $this->obligation, $this->testTool, $this->sedReview, $this->rwtYear, $impact, $sedImpact, $sedNote, $this->acbReference, $this->certApprovedBy, $this->certApprovedAt, $this->safer);
     }
 
     public function withAcbReference(string $reference): self
     {
-        return new self($this->criteria, $this->obligation, $this->testTool, $this->sedReview, $this->rwtYear, $this->impact, $this->sedImpact, $this->sedNote, $reference, $this->certApprovedBy, $this->certApprovedAt);
+        return new self($this->criteria, $this->obligation, $this->testTool, $this->sedReview, $this->rwtYear, $this->impact, $this->sedImpact, $this->sedNote, $reference, $this->certApprovedBy, $this->certApprovedAt, $this->safer);
     }
 
     public function withCertificationApproval(int $userId, string $at): self
     {
-        return new self($this->criteria, $this->obligation, $this->testTool, $this->sedReview, $this->rwtYear, $this->impact, $this->sedImpact, $this->sedNote, $this->acbReference, $userId, $at);
+        return new self($this->criteria, $this->obligation, $this->testTool, $this->sedReview, $this->rwtYear, $this->impact, $this->sedImpact, $this->sedNote, $this->acbReference, $userId, $at, $this->safer);
+    }
+
+    /**
+     * The SAFER Guides named, in the order UsOncMode lists them.
+     *
+     * @return list<string>
+     */
+    public function saferNames(): array
+    {
+        return self::saferNamesFor($this->safer);
+    }
+
+    /**
+     * Guide names for SAFER Guide IDs such as SAFER-PTID, in the order UsOncMode
+     * lists them. Unknown IDs are left out.
+     *
+     * @param list<string> $ids
+     * @return list<string>
+     */
+    public static function saferNamesFor(array $ids): array
+    {
+        return array_values(array_intersect_key(UsOncMode::SAFER_GUIDES, array_flip($ids)));
+    }
+
+    /**
+     * Known SAFER Guide IDs from a rule's or a finding's data, without duplicates.
+     *
+     * @return list<string>
+     */
+    private static function saferIds(mixed $value): array
+    {
+        return array_values(array_unique(array_filter(self::stringList($value), static fn (string $id): bool => isset(UsOncMode::SAFER_GUIDES[$id]))));
     }
 
     /**

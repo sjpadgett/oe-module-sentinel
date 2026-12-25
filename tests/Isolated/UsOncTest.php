@@ -100,6 +100,37 @@ final class UsOncTest extends TestCase
         self::assertSame([], $unmapped);
     }
 
+    /**
+     * A misspelt guide ID would be dropped without a word, so every one a shipped
+     * US pack names must be a guide UsOncMode knows.
+     */
+    public function testEverySaferGuideAPackNamesIsKnown(): void
+    {
+        $unknown = [];
+        foreach (['onc-certified-criteria', 'onc-operational-surveillance'] as $name) {
+            foreach (self::pack($name)->rules as $rule) {
+                $safer = $rule->modes['us_onc']['safer'] ?? [];
+                foreach (is_array($safer) ? $safer : [$safer] as $id) {
+                    if (!is_string($id) || !isset(UsOncMode::SAFER_GUIDES[$id])) {
+                        $unknown[] = $rule->id;
+                    }
+                }
+            }
+        }
+        self::assertSame([], $unknown);
+    }
+
+    public function testSaferGuidesTravelWithTheFinding(): void
+    {
+        $rule = self::rule('ONC-PATIENT-CONTEXT');
+        $data = OncFindingData::fromRule($rule, self::changeFor($rule), 2026, new CriteriaMap());
+        self::assertSame(['SAFER-HPP', 'SAFER-PTID'], $data->safer);
+        self::assertSame(['High Priority Practices', 'Patient Identification'], $data->saferNames());
+        $stored = OncFindingData::fromArray($data->toArray())->withAssessment(CertificationImpact::Retest, null, '');
+        self::assertSame(['SAFER-HPP', 'SAFER-PTID'], $stored->safer);
+        self::assertSame([], OncFindingData::fromArray(['safer' => ['SAFER-NOPE']])->safer);
+    }
+
     public function testRuleAnnotationUsesTheRuleBlockThenTheMap(): void
     {
         $route = OncFindingData::fromRule(self::rule('ONC-ROUTE'), self::changeFor(self::rule('ONC-ROUTE')), 2026, new CriteriaMap());
@@ -318,9 +349,9 @@ final class UsOncTest extends TestCase
         return new Change($rule->source, 'scope', $key, ChangeKind::Modified, ['value'], [], []);
     }
 
-    private static function pack(): RulePack
+    private static function pack(string $name = 'onc-certified-criteria'): RulePack
     {
-        $file = __DIR__ . '/../../rulepacks/us_onc/onc-certified-criteria.yaml';
+        $file = __DIR__ . '/../../rulepacks/us_onc/' . $name . '.yaml';
         $yaml = file_get_contents($file);
         self::assertIsString($yaml);
         return (new RulePackParser())->parse($yaml, $file);

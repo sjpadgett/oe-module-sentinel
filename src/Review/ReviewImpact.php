@@ -240,16 +240,18 @@ final readonly class ReviewImpact
             $items = [];
             $obligation = '';
             $sed = false;
+            $safer = [];
             foreach ($group as $hit) {
                 $criteria = [...$criteria, ...$hit->criteria];
                 $items[] = self::describe($hit);
                 $data = $this->policies->for($pack->mode)->annotate($rule, $hit->change, $now);
                 $obligation = $obligation === '' && is_string($data['obligation'] ?? null) ? $data['obligation'] : $obligation;
                 $sed = $sed || ($data['sed_review'] ?? false) === true;
+                $safer = [...$safer, ...array_filter(is_array($data['safer'] ?? null) ? $data['safer'] : [], is_string(...))];
             }
             $criteria = array_values(array_unique($criteria));
             usort($criteria, strnatcmp(...));
-            $out[] = new RuleImpact($pack, $rule, array_values(array_unique($items)), $criteria, $obligation, $sed);
+            $out[] = new RuleImpact($pack, $rule, array_values(array_unique($items)), $criteria, $obligation, $sed, array_values(array_unique($safer)));
         }
         usort($out, static fn (RuleImpact $a, RuleImpact $b): int => [$a->rule->fallback, $b->rule->suggestedSeverity->index(), $a->rule->id] <=> [$b->rule->fallback, $a->rule->suggestedSeverity->index(), $b->rule->id]);
         return $out;

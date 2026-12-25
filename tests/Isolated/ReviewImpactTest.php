@@ -84,6 +84,11 @@ final class ReviewImpactTest extends TestCase
         self::assertSame(['(d)(4)'], self::rule($report, 'ONC-RECORD-SIGNATURE')->criteria);
         self::assertSame(['(b)(1)', '(b)(10)'], self::rule($report, 'ONC-FORM-WRITE')->criteria);
         self::assertSame([], $report->uncovered['uk_eu'] ?? []);
+        self::assertSame(['SAFER-ORG', 'SAFER-SYS'], self::rule($report, 'ONC-RECORD-SIGNATURE')->safer);
+        $markdown = MarkdownReport::render($report);
+        self::assertStringContainsString('**SAFER Guides to review:** Organizational Responsibilities, System Management', $markdown);
+        self::assertStringContainsString('| Rule | Suggested severity | Criteria | Hazard to consider | Check or re-test |', $markdown);
+        self::assertStringContainsString('*SAFER: Organizational Responsibilities; System Management.*', $markdown);
     }
 
     public function testOnlyTheOptionWhoseCodeChangedIsReported(): void

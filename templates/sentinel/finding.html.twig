@@ -124,6 +124,7 @@
     <h5 class="mt-4">{{ "Certification (US ONC)"|xlt }}</h5>
     <table class="table table-sm">
         <tr><th style="width:30%">{{ "Criteria"|xlt }}</th><td>{% for c in onc.criteria %}<span class="badge badge-secondary">{{ c|text }}</span> {% else %}<span class="text-muted">{{ "None mapped"|xlt }}</span>{% endfor %}</td></tr>
+        {% if onc.saferNames %}<tr><th>{{ "SAFER Guides"|xlt }}</th><td>{% for g in onc.saferNames %}<span class="badge badge-info">{{ g|xlt }}</span> {% endfor %}</td></tr>{% endif %}
         {% if onc.obligation %}<tr><th>{{ "Obligation"|xlt }}</th><td>{{ onc.obligation|text }}</td></tr>{% endif %}
         {% if onc.testTool %}<tr><th>{{ "Test"|xlt }}</th><td>{{ onc.testTool.label|xlt }}</td></tr>{% endif %}
         <tr><th>{{ "SED (g)(3) review"|xlt }}</th><td>{{ onc.sedReview ? "Needed"|xlt : "Not needed"|xlt }}{% if onc.sedImpact is not null %}: {{ onc.sedImpact ? "evidence to update"|xlt : "evidence still accurate"|xlt }}{% endif %}{% if onc.sedNote %}<div class="small">{{ onc.sedNote|text }}</div>{% endif %}</td></tr>

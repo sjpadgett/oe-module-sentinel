@@ -23,6 +23,7 @@ final readonly class RuleImpact
      * @param list<string> $items      what changed, e.g. "src/Rx/Dose.php (modified)"
      * @param list<string> $criteria   US ONC criteria; empty in other modes
      * @param string       $obligation what to re-test or check; empty when the rule names nothing
+     * @param list<string> $safer      SAFER Guide IDs the rule falls under; empty in other modes
      */
     public function __construct(
         public RulePack $pack,
@@ -31,11 +32,12 @@ final readonly class RuleImpact
         public array $criteria,
         public string $obligation,
         public bool $sedReview,
+        public array $safer = [],
     ) {
     }
 
     /**
-     * @return array{mode: string, pack: string, rule: string, title: string, hazard_area: string, severity: string, hazard: string, fallback: bool, criteria: list<string>, obligation: string, sed_review: bool, items: list<string>}
+     * @return array{mode: string, pack: string, rule: string, title: string, hazard_area: string, severity: string, hazard: string, fallback: bool, criteria: list<string>, obligation: string, sed_review: bool, safer: list<string>, items: list<string>}
      */
     public function toArray(): array
     {
@@ -51,6 +53,7 @@ final readonly class RuleImpact
             'criteria' => $this->criteria,
             'obligation' => $this->obligation,
             'sed_review' => $this->sedReview,
+            'safer' => $this->safer,
             'items' => $this->items,
         ];
     }

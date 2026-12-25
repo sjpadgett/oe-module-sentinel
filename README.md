@@ -553,7 +553,8 @@ then checks each one:
 
 Sentinel can run an OpenEMR pull request through the same rule packs before it is
 merged. The report lists, for UK & EU and US ONC, each rule triggered, the hazard
-to consider, the certified criteria and what to re-test.
+to consider and its suggested severity. For US ONC it adds the certified criteria,
+what to re-test, and the SAFER Guides the change falls under.
 
 It reads more than file names:
 

@@ -15,6 +15,7 @@ declare(strict_types=1);
 namespace OpenEMR\Modules\Sentinel\Review;
 
 use OpenEMR\Modules\Sentinel\Domain\ModeId;
+use OpenEMR\Modules\Sentinel\Modes\UsOnc\OncFindingData;
 use OpenEMR\Modules\Sentinel\Rules\RulePack;
 
 final class MarkdownReport
@@ -77,18 +78,29 @@ final class MarkdownReport
     private static function mode(ModeId $mode, array $rules, int $limit): array
     {
         $onc = $mode === ModeId::UsOnc;
-        $lines = ['### ' . self::html($mode->label()) . ($onc ? ': certified criteria' : ': clinical safety'), ''];
+        $lines = ['### ' . self::html($mode->label()) . ($onc ? ': certified criteria and clinical safety' : ': clinical safety'), ''];
         if ($onc) {
             $criteria = array_unique(array_merge(...array_map(static fn (RuleImpact $r): array => $r->criteria, $rules)));
             usort($criteria, strnatcmp(...));
-            $lines[] = '**Criteria to consider:** ' . self::html(implode(', ', $criteria));
+            $lines[] = '**Criteria to consider:** ' . self::html($criteria === [] ? 'none' : implode(', ', $criteria));
             $lines[] = '';
+            $guides = OncFindingData::saferNamesFor(array_merge(...array_map(static fn (RuleImpact $r): array => $r->safer, $rules)));
+            if ($guides !== []) {
+                $lines[] = '**SAFER Guides to review:** ' . self::html(implode(', ', $guides));
+                $lines[] = '';
+            }
         }
-        $lines[] = $onc ? '| Rule | Criteria | Hazard to consider | Check or re-test |' : '| Rule | Suggested severity | Hazard to consider |';
-        $lines[] = $onc ? '|---|---|---|---|' : '|---|---|---|';
+        $lines[] = $onc ? '| Rule | Suggested severity | Criteria | Hazard to consider | Check or re-test |' : '| Rule | Suggested severity | Hazard to consider |';
+        $lines[] = $onc ? '|---|---|---|---|---|' : '|---|---|---|';
         foreach ($rules as $r) {
+            $guides = OncFindingData::saferNamesFor($r->safer);
             $cells = $onc
-                ? [self::cell(implode(', ', $r->criteria)), self::cell($r->rule->suggestedHazard), self::cell($r->obligation) . ($r->sedReview ? ' *SED evidence (g)(3).*' : '')]
+                ? [
+                    self::cell($r->rule->suggestedSeverity->label()),
+                    self::cell(implode(', ', $r->criteria)),
+                    self::cell($r->rule->suggestedHazard),
+                    self::cell($r->obligation) . ($r->sedReview ? ' *SED evidence (g)(3).*' : '') . ($guides !== [] ? ' *SAFER: ' . self::cell(implode('; ', $guides)) . '.*' : ''),
+                ]
                 : [self::cell($r->rule->suggestedSeverity->label()), self::cell($r->rule->suggestedHazard)];
             $lines[] = '| **' . self::cell($r->rule->title) . '**<br>' . $r->rule->id . ' | ' . implode(' | ', $cells) . ' |';
         }
