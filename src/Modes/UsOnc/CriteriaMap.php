@@ -94,6 +94,20 @@ final class CriteriaMap
             'tool' => TestTool::Manual,
         ],
         [
+            'area' => 'Electronic signatures',
+            'prefixes' => ['library/ESign/', 'interface/esign/', 'src/Common/ESign/'],
+            'criteria' => ['(d)(4)'],
+            'obligation' => 'Sign and lock an encounter form, confirm it can no longer be edited, then append an amendment and confirm it is shown with the original; run the amendments test procedure.',
+            'tool' => TestTool::Manual,
+        ],
+        [
+            'area' => 'Encounter form data',
+            'prefixes' => ['interface/forms/LBF/', 'library/forms.inc.php', 'src/Services/LBF/', 'templates/lbf-statements/', 'public/js/lbf-statements/'],
+            'criteria' => ['(b)(1)', '(b)(10)'],
+            'obligation' => 'If any LBF field is mapped into the C-CDA, generate a C-CDA for an encounter that uses the form and re-run Schematron validation; run an EHI export and confirm the form data is complete.',
+            'tool' => TestTool::Manual,
+        ],
+        [
             'area' => 'Demographics',
             'prefixes' => ['src/Services/PatientService.php', 'interface/patient_file/summary/demographics'],
             'criteria' => ['(a)(5)'],

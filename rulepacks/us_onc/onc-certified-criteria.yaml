@@ -11,7 +11,7 @@
 # setting that was already off when Sentinel was installed is raised too.
 pack:
   name: onc-certified-criteria
-  version: 5
+  version: 6
   mode: us_onc
   title: Certified criteria change control (US ONC starter pack)
 
@@ -127,6 +127,47 @@ rules:
       hazard: "An order, note or result is entered in, or read from, the wrong patient's chart or encounter, because the open patient is not the one on the screen."
     modes:
       us_onc: { criteria: ["(a)(1)", "(a)(2)", "(a)(5)"], test_tool: manual, sed_review: true, obligation: "With two patients, switch between them while a form and an order are open, and confirm each saves to the right chart; run the CPOE and demographics test procedures; review the SED evidence and the SAFER Patient Identification guide." }
+
+  - id: ONC-RECORD-SIGNATURE
+    version: 1
+    hazard_area: data_integrity
+    title: Electronic signature or record lock code changed
+    # Electronic signatures and record locking for encounter forms: the hash of
+    # the signed content, the signature row, and the lock that stops later edits.
+    watch:
+      source: file
+      targets:
+        - library/ESign/
+        - interface/esign/
+        - src/Common/ESign/
+    suggest:
+      severity: major
+      hazard: "A signed or locked note can still change without a trace, or a valid signature fails, because the code that hashes, signs and locks encounter forms changed."
+    modes:
+      us_onc: { criteria: ["(d)(4)"], test_tool: manual, obligation: "Sign and lock an encounter form, confirm it can no longer be edited, then append an amendment and confirm it is shown with the original and the signature still verifies; run the amendments test procedure." }
+
+  - id: ONC-FORM-WRITE
+    version: 1
+    hazard_area: clinical_documentation
+    title: Code that saves encounter form data changed
+    # Code that saves layout-based (LBF) encounter form data, including text
+    # generated into a form. src/Services/LBF/, templates/lbf-statements/ and
+    # public/js/lbf-statements/ are where generated statements would live
+    # (proposed in openemr/openemr#13795). Installed systems are not scanned for
+    # public/js/; only pull request reports read it.
+    watch:
+      source: file
+      targets:
+        - interface/forms/LBF/
+        - library/forms.inc.php
+        - src/Services/LBF/
+        - templates/lbf-statements/
+        - public/js/lbf-statements/
+    suggest:
+      severity: considerable
+      hazard: "Text that nobody typed is saved into a patient's encounter form, or a saved form is overwritten, so the record says something the clinician did not write or approve."
+    modes:
+      us_onc: { criteria: ["(b)(1)", "(b)(10)"], test_tool: manual, obligation: "If any LBF field is mapped into the C-CDA (ccda_table_mapping), generate a C-CDA for an encounter that uses the form and re-run Schematron validation; run an EHI export and confirm the form data is complete." }
 
   - id: ONC-FHX-CODE
     version: 1

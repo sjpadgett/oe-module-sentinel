@@ -68,6 +68,24 @@ final class ReviewImpactTest extends TestCase
         self::assertSame(1, $report->unwatched);
     }
 
+    public function testSignatureAndFormSaveChangesAreReportedForBothModes(): void
+    {
+        $report = self::analyse([
+            'library/ESign/DbRow/Signable.php' => ChangeKind::Modified,
+            'src/Common/ESign/SignatureWriteLock.php' => ChangeKind::Added,
+            'interface/forms/LBF/new.php' => ChangeKind::Modified,
+            'src/Services/LBF/StatementApplier.php' => ChangeKind::Added,
+            'public/js/lbf-statements/generate.js' => ChangeKind::Added,
+        ]);
+        self::assertEqualsCanonicalizing(['RECORD-SIGNATURE', 'FORM-WRITE'], self::ids($report, ModeId::UkEu));
+        self::assertCount(2, self::rule($report, 'RECORD-SIGNATURE')->items);
+        self::assertCount(3, self::rule($report, 'FORM-WRITE')->items);
+        self::assertEqualsCanonicalizing(['ONC-RECORD-SIGNATURE', 'ONC-FORM-WRITE'], self::ids($report, ModeId::UsOnc));
+        self::assertSame(['(d)(4)'], self::rule($report, 'ONC-RECORD-SIGNATURE')->criteria);
+        self::assertSame(['(b)(1)', '(b)(10)'], self::rule($report, 'ONC-FORM-WRITE')->criteria);
+        self::assertSame([], $report->uncovered['uk_eu'] ?? []);
+    }
+
     public function testOnlyTheOptionWhoseCodeChangedIsReported(): void
     {
         $row = static fn (string $id, string $title, string $code): string => "INSERT INTO `list_options` (`list_id`, `option_id`, `title`, `codes`) VALUES ('drug_route', '$id', '$title', '$code');\n";
