@@ -21,9 +21,10 @@ whether a change is safe or still conformant. It does not by itself make an
 organisation compliant with DCB0129, DCB0160 or the ONC Health IT Certification
 Program. CHPL is authoritative for the certified criteria.
 
-Status: **0.7.3, phases 1–5** (the base engine, the UK & EU mode, the US ONC
+Status: **0.8.0, phases 1–5** (the base engine, the UK & EU mode, the US ONC
 mode, pre-upgrade impact, and immediate detection with the clinical task list),
-plus pull request reports and operational surveillance.
+plus pull request reports (from GitHub or inside OpenEMR) and operational
+surveillance.
 
 ## Demo videos
 
@@ -150,6 +151,8 @@ or a code mapping was clinically right to begin with; that takes a reviewer.
    approve version 6 of `uk-clinical-safety-core`, version 7 of
    `onc-certified-criteria` and version 2 of `onc-operational-surveillance`.
    0.8.0 adds the table that keeps pull request reports run from OpenEMR.
+   After 0.8.0, approve version 7 of `uk-clinical-safety-core` and version 8
+   of `onc-certified-criteria`.
 2. **Open it** from **Admin → Clinical Safety Sentinel**.
 3. **Settings.** Tick the modes you need. Choose the Clinical Safety Officer and
    their registration number. Adjust the decision deadlines if your clinical risk
@@ -630,7 +633,7 @@ jobs:
   impact:
     runs-on: ubuntu-latest
     steps:
-      - uses: sjpadgett/oe-module-sentinel@v0.7.3
+      - uses: sjpadgett/oe-module-sentinel@v0.8.0
         with:
           comment: true
 ```
