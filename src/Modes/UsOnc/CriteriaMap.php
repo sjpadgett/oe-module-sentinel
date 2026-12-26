@@ -108,6 +108,28 @@ final class CriteriaMap
             'tool' => TestTool::Manual,
         ],
         [
+            'area' => 'Encounter form list',
+            'prefixes' => [
+                'interface/patient_file/encounter/encounter_top.php',
+                'interface/patient_file/encounter/encounter_bottom.php',
+                'interface/patient_file/encounter/forms.php',
+                'interface/patient_file/encounter/load_form.php',
+                'interface/patient_file/encounter/view_form.php',
+                'src/Events/Encounter/EncounterFormsListRenderEvent.php',
+                'templates/encounter/forms/',
+            ],
+            'criteria' => ['(b)(1)'],
+            'obligation' => 'Open an encounter with several saved forms and confirm each is listed once under that encounter and opens with its own data; generate a C-CDA for the encounter and confirm the notes match.',
+            'tool' => TestTool::Manual,
+        ],
+        [
+            'area' => 'Page bootstrap',
+            'prefixes' => ['interface/globals.php'],
+            'criteria' => ['(d)(1)'],
+            'obligation' => 'Log in as users with different access, open two patients in turn, and confirm each screen shows the open patient and refuses what the user may not see; run the authentication and access control test procedure.',
+            'tool' => TestTool::Manual,
+        ],
+        [
             'area' => 'Demographics',
             'prefixes' => ['src/Services/PatientService.php', 'interface/patient_file/summary/demographics'],
             'criteria' => ['(a)(5)'],

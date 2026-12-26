@@ -91,6 +91,24 @@ final class ReviewImpactTest extends TestCase
         self::assertStringContainsString('*SAFER: Organizational Responsibilities; System Management.*', $markdown);
     }
 
+    public function testEncounterFormListAndPageBootstrapChangesAreReportedForBothModes(): void
+    {
+        $report = self::analyse([
+            'interface/globals.php' => ChangeKind::Modified,
+            'interface/patient_file/encounter/encounter_top.php' => ChangeKind::Modified,
+            'interface/patient_file/encounter/forms.php' => ChangeKind::Modified,
+            'src/Events/Encounter/EncounterFormsListRenderEvent.php' => ChangeKind::Modified,
+            'templates/encounter/forms/navbar.html.twig' => ChangeKind::Modified,
+        ]);
+        self::assertSame(['APP-BOOTSTRAP', 'FORM-DISPLAY'], self::ids($report, ModeId::UkEu));
+        self::assertCount(4, self::rule($report, 'FORM-DISPLAY')->items);
+        self::assertSame(['ONC-APP-BOOTSTRAP', 'ONC-FORM-DISPLAY'], self::ids($report, ModeId::UsOnc));
+        self::assertSame(['(d)(1)'], self::rule($report, 'ONC-APP-BOOTSTRAP')->criteria);
+        self::assertSame(['(b)(1)'], self::rule($report, 'ONC-FORM-DISPLAY')->criteria);
+        self::assertSame(['SAFER-PTID', 'SAFER-SYS'], self::rule($report, 'ONC-APP-BOOTSTRAP')->safer);
+        self::assertSame([], $report->uncovered);
+    }
+
     public function testOnlyTheOptionWhoseCodeChangedIsReported(): void
     {
         $row = static fn (string $id, string $title, string $code): string => "INSERT INTO `list_options` (`list_id`, `option_id`, `title`, `codes`) VALUES ('drug_route', '$id', '$title', '$code');\n";

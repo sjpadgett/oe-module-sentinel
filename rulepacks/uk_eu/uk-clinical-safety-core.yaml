@@ -8,7 +8,7 @@
 # check that was already off when Sentinel was installed is raised too.
 pack:
   name: uk-clinical-safety-core
-  version: 6
+  version: 7
   mode: uk_eu
   title: Results, decision support, exchange and identity (UK & EU starter pack)
 
@@ -314,6 +314,40 @@ rules:
     suggest:
       severity: considerable
       hazard: "Text that nobody typed is saved into a patient's encounter form, or a saved form is overwritten, so the record says something the clinician did not write or approve."
+
+  - id: FORM-DISPLAY
+    version: 1
+    hazard_area: clinical_documentation
+    title: Code that lists or opens encounter forms changed
+    # The encounter screen that lists a visit's forms, opens a saved form and
+    # lets modules add to that list. Saving a form is FORM-WRITE.
+    watch:
+      source: file
+      targets:
+        - interface/patient_file/encounter/encounter_top.php
+        - interface/patient_file/encounter/encounter_bottom.php
+        - interface/patient_file/encounter/forms.php
+        - interface/patient_file/encounter/load_form.php
+        - interface/patient_file/encounter/view_form.php
+        - src/Events/Encounter/EncounterFormsListRenderEvent.php
+        - templates/encounter/forms/
+    suggest:
+      severity: significant
+      hazard: "A saved form is missing from the encounter, listed under the wrong encounter or opened as another form, so a clinician misses or misreads documentation."
+
+  - id: APP-BOOTSTRAP
+    version: 1
+    hazard_area: patient_identity
+    title: Code every page loads first changed
+    # interface/globals.php runs on every page: it starts the session, loads the
+    # logged-in user and the open patient, and the settings every screen reads.
+    watch:
+      source: file
+      targets:
+        - interface/globals.php
+    suggest:
+      severity: major
+      hazard: "A screen shows the wrong patient, runs without the user's access checks, or reads the wrong settings, because the code every page loads first changed."
 
   - id: MOD-CUSTOM
     version: 1

@@ -15,7 +15,7 @@
 # setting that was already off when Sentinel was installed is raised too.
 pack:
   name: onc-certified-criteria
-  version: 7
+  version: 8
   mode: us_onc
   title: Certified criteria change control (US ONC starter pack)
 
@@ -172,6 +172,44 @@ rules:
       hazard: "Text that nobody typed is saved into a patient's encounter form, or a saved form is overwritten, so the record says something the clinician did not write or approve."
     modes:
       us_onc: { safer: [SAFER-ORG, SAFER-SYS], criteria: ["(b)(1)", "(b)(10)"], test_tool: manual, obligation: "If any LBF field is mapped into the C-CDA (ccda_table_mapping), generate a C-CDA for an encounter that uses the form and re-run Schematron validation; run an EHI export and confirm the form data is complete." }
+
+  - id: ONC-FORM-DISPLAY
+    version: 1
+    hazard_area: clinical_documentation
+    title: Code that lists or opens encounter forms changed
+    # The encounter screen that lists a visit's forms, opens a saved form and
+    # lets modules add to that list. Saving a form is ONC-FORM-WRITE.
+    watch:
+      source: file
+      targets:
+        - interface/patient_file/encounter/encounter_top.php
+        - interface/patient_file/encounter/encounter_bottom.php
+        - interface/patient_file/encounter/forms.php
+        - interface/patient_file/encounter/load_form.php
+        - interface/patient_file/encounter/view_form.php
+        - src/Events/Encounter/EncounterFormsListRenderEvent.php
+        - templates/encounter/forms/
+    suggest:
+      severity: significant
+      hazard: "A saved form is missing from the encounter, listed under the wrong encounter or opened as another form, so a clinician misses or misreads documentation."
+    modes:
+      us_onc: { safer: [SAFER-SYS], criteria: ["(b)(1)"], test_tool: manual, obligation: "Open an encounter with several saved forms, including an LBF form, and confirm each is listed once under that encounter and opens with its own data; generate a C-CDA for the encounter and confirm the notes match." }
+
+  - id: ONC-APP-BOOTSTRAP
+    version: 1
+    hazard_area: patient_identification
+    title: Code every page loads first changed
+    # interface/globals.php runs on every page: it starts the session, loads the
+    # logged-in user and the open patient, and the settings every screen reads.
+    watch:
+      source: file
+      targets:
+        - interface/globals.php
+    suggest:
+      severity: major
+      hazard: "A screen shows the wrong patient, runs without the user's access checks, or reads the wrong settings, because the code every page loads first changed."
+    modes:
+      us_onc: { safer: [SAFER-PTID, SAFER-SYS], criteria: ["(d)(1)"], test_tool: manual, obligation: "Log in as users with different access, open two patients in turn, and confirm each screen shows the open patient and refuses what the user may not see; run the authentication and access control test procedure." }
 
   - id: ONC-FHX-CODE
     version: 1

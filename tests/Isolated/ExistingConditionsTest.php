@@ -51,6 +51,8 @@ final class ExistingConditionsTest extends TestCase
             'e-signature row' => ['library/ESign/DbRow/Signable.php', ['RECORD-SIGNATURE']],
             'e-signature screen' => ['interface/esign/index.php', ['RECORD-SIGNATURE']],
             'LBF form save' => ['interface/forms/LBF/new.php', ['FORM-WRITE']],
+            'encounter form list' => ['interface/patient_file/encounter/forms.php', ['FORM-DISPLAY']],
+            'page bootstrap' => ['interface/globals.php', ['APP-BOOTSTRAP']],
             'encounter form registry' => ['library/forms.inc.php', ['FORM-WRITE']],
             'general tab code' => ['src/Tabs/TabsWrapper.php', []],
             'migration' => ['sql/8_6_0-to-8_7_0_upgrade.sql', ['DATA-MIGRATION']],
