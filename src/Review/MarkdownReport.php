@@ -26,18 +26,30 @@ final class MarkdownReport
     /** GitHub refuses a comment over 65,536 characters. */
     private const MAX_LENGTH = 60000;
 
-    public static function render(ReviewReport $report): string
+    /**
+     * @param list<string> $intro lines to put under the heading, already Markdown
+     */
+    public static function render(ReviewReport $report, array $intro = []): string
     {
-        $text = self::build($report, 10);
-        return strlen($text) <= self::MAX_LENGTH ? $text : self::build($report, 2);
+        $text = self::build($report, 10, $intro);
+        return strlen($text) <= self::MAX_LENGTH ? $text : self::build($report, 2, $intro);
     }
 
     /**
-     * @param int $limit items listed for each rule
+     * Text from a pull request, such as its title, as a code span that cannot end early, start a line or mention a person.
      */
-    private static function build(ReviewReport $report, int $limit): string
+    public static function code(string $value): string
     {
-        $lines = [self::MARKER, '## Clinical safety and certification impact', ''];
+        return self::codes([$value], 1);
+    }
+
+    /**
+     * @param int          $limit items listed for each rule
+     * @param list<string> $intro
+     */
+    private static function build(ReviewReport $report, int $limit, array $intro): string
+    {
+        $lines = [self::MARKER, '## Clinical safety and certification impact', '', ...$intro];
         if ($report->rules === []) {
             $lines[] = 'No rule covers anything this pull request changes.';
             $lines[] = '';

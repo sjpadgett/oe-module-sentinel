@@ -74,6 +74,19 @@
     {% else %}
     <input type="hidden" name="onc_dual_signoff" value="{{ onc_dual_signoff ? '1' : '0' }}">
     {% endif %}
+
+    <h5 class="mt-4">{{ "Pull request reports"|xlt }}</h5>
+    <div class="form-row">
+        <div class="col-md-5"><label class="small mb-0" for="github-token">{{ "GitHub token (optional)"|xlt }}</label>
+            <input type="password" name="github_token" id="github-token" class="form-control form-control-sm" autocomplete="off" placeholder="{{ github_token_set ? "A token is stored; leave blank to keep it"|xla : "None"|xla }}"></div>
+    </div>
+    {% if github_token_set %}
+    <div class="form-check mt-1">
+        <input class="form-check-input" type="checkbox" name="github_token_remove" value="1" id="github-token-remove">
+        <label class="form-check-label" for="github-token-remove">{{ "Remove the stored token"|xlt }}</label>
+    </div>
+    {% endif %}
+    <p class="small text-muted mt-1">{{ "Public repositories need no token. Without one, GitHub allows 60 requests an hour from this server, enough for about twenty reports. A fine-grained token with read-only access to pull requests and contents raises the limit and reads private repositories. It is stored encrypted."|xlt }}</p>
     {% if can_admin %}<button class="btn btn-primary btn-sm mt-2">{{ "Save"|xlt }}</button>{% else %}<p class="text-muted">{{ "Only Sentinel administrators can change settings."|xlt }}</p>{% endif %}
 </form>
 {% endblock %}

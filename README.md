@@ -149,6 +149,7 @@ or a code mapping was clinically right to begin with; that takes a reviewer.
    surveillance results. 0.7.1 to 0.7.3 need no database change. After 0.7.3,
    approve version 6 of `uk-clinical-safety-core`, version 7 of
    `onc-certified-criteria` and version 2 of `onc-operational-surveillance`.
+   0.8.0 adds the table that keeps pull request reports run from OpenEMR.
 2. **Open it** from **Admin → Clinical Safety Sentinel**.
 3. **Settings.** Tick the modes you need. Choose the Clinical Safety Officer and
    their registration number. Adjust the decision deadlines if your clinical risk
@@ -567,8 +568,27 @@ It reads more than file names:
 - **Browser code** in `public/js/`. A scan of an installed system does not read
   this folder, so there only a pull request report covers it.
 
-It shows what to review, not whether the change is safe. No site, database or
-approval is involved: it uses the rule packs in this repository as they are.
+It shows what to review, not whether the change is safe.
+
+**In OpenEMR**, on the **Pull requests** tab: enter the repository (`openemr/openemr`
+by default) and the pull request number, or paste its link, then **Run report**.
+Sentinel reads the pull request from GitHub over HTTPS, so the site needs no git
+checkout, and checks it against the versions of the rule packs **approved on this
+site** for its enabled modes. The result therefore matches what this site's scans
+watch. Packs of an enabled mode waiting for approval are named on the page and in
+the report as not checked. Each report is kept, with who ran it and the commit it
+checked, and shows its Markdown with a **Copy Markdown** button for a comment on
+the pull request. Running a report needs `review` permission.
+
+The site must be able to reach `api.github.com` and `raw.githubusercontent.com`.
+Without a token GitHub allows 60 requests an hour from one address: a report takes
+two, plus one for every 100 files, and file text does not count. To raise the
+limit or read a private repository, add a fine-grained token with read-only
+access to pull requests and contents under **Settings → Pull request reports**. It
+is stored encrypted.
+
+The other ways below involve no site, database or approval: they use the rule
+packs in this repository as they are.
 
 **On your computer**, from a module installed in an OpenEMR git checkout:
 
@@ -633,7 +653,7 @@ to other groups under Administration → ACL.
 | Permission | Allows |
 |---|---|
 | `view` | See the queue, findings, readiness and reports |
-| `review` | Assess, mitigate and accept findings; add controls; record re-tests |
+| `review` | Assess, mitigate and accept findings; add controls; record re-tests; run pull request reports |
 | `signoff` | Sign off findings and reports, approve rule packs, approve certification, record attestations |
 | `admin` | Change settings; run a scan or the readiness checks on demand; add release manifests and raise pre-upgrade findings |
 

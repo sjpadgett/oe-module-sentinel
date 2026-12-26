@@ -34,10 +34,13 @@ use OpenEMR\Modules\Sentinel\Modes\UsOnc\OncFindingData;
 use OpenEMR\Modules\Sentinel\Modes\UsOnc\OncReport;
 use OpenEMR\Modules\Sentinel\Modes\UsOnc\TestOutcome;
 use OpenEMR\Modules\Sentinel\Modes\UsOnc\TestTool;
+use OpenEMR\Modules\Sentinel\Modes\UsOnc\UsOncMode;
 use OpenEMR\Modules\Sentinel\Operations\OperationStatus;
 use OpenEMR\Modules\Sentinel\Realtime\SaveEventListener;
 use OpenEMR\Modules\Sentinel\Reports\ReportKind;
 use OpenEMR\Modules\Sentinel\Reports\SafetySnapshot;
+use OpenEMR\Modules\Sentinel\Review\GitHubClient;
+use OpenEMR\Modules\Sentinel\Review\GitHubException;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\RowValue;
 use OpenEMR\Modules\Sentinel\Upgrade\ManifestException;
 use OpenEMR\Modules\Sentinel\Upgrade\ManifestStore;
@@ -53,6 +56,8 @@ use Symfony\Component\HttpFoundation\Session\SessionInterface;
 
 final readonly class SentinelController
 {
+    private const PR_REPOSITORY_SETTING = 'pr_repository';
+    private const DEFAULT_PR_REPOSITORY = 'openemr/openemr';
     private const OPEN_STATES = [FindingState::Open, FindingState::Assessed, FindingState::Mitigated, FindingState::Accepted, FindingState::NotHazard];
 
     public function __construct(
@@ -84,6 +89,7 @@ final readonly class SentinelController
                 'save_settings' => $this->saveSettings($request),
                 'upload_manifest' => $this->uploadManifest($request),
                 'raise_predicted' => $this->raisePredicted($request),
+                'pr_scan' => $this->pullRequestScan($request),
                 default => new Response('', Response::HTTP_NOT_FOUND),
             };
         }
@@ -95,6 +101,8 @@ final readonly class SentinelController
             'scans' => $this->scans(),
             'surveillance' => $this->surveillance(),
             'upgrades' => $this->upgrades($request->query->getString('target')),
+            'pull_requests' => $this->pullRequests(),
+            'pull_request' => $this->pullRequest($request),
             'reports' => $this->reportsPage(),
             'hazard_log' => $this->hazardLogCsv(),
             'safety_report' => $this->safetyReport($request),
@@ -593,6 +601,89 @@ final readonly class SentinelController
     }
 
     /**
+     * The form to run a pull request report and the reports already run.
+     *
+     * @param list<string> $messages
+     */
+    private function pullRequests(array $messages = [], string $repository = '', string $number = ''): Response
+    {
+        $reports = $this->c->pullRequestReports()->latest();
+        return $this->render('sentinel/pull_requests.html.twig', [
+            'reports' => $reports,
+            'users' => $this->userNames(array_values(array_unique(array_map(static fn (array $r): int => (int) ($r['created_by'] ?? '0'), $reports)))),
+            'repository' => $repository !== '' ? $repository : ($this->c->settings()->get(self::PR_REPOSITORY_SETTING) ?? self::DEFAULT_PR_REPOSITORY),
+            'number' => $number,
+            'packs' => $this->c->rulePacks()->active($this->c->settings()->enabledModes()),
+            'unapproved' => $this->c->rulePacks()->awaitingApproval($this->c->settings()->enabledModes()),
+            'token_set' => ($this->c->settings()->get(Container::GITHUB_TOKEN_SETTING) ?? '') !== '',
+            'messages' => $messages,
+        ], 'pull_requests');
+    }
+
+    /**
+     * Run a report on a GitHub pull request and keep it.
+     */
+    private function pullRequestScan(Request $request): Response
+    {
+        $repository = trim($request->request->getString('repository'));
+        $number = trim($request->request->getString('number'));
+        if (!$this->can('review')) {
+            return $this->pullRequests(['You do not have permission to run pull request reports.'], $repository, $number);
+        }
+        // A pasted link names both: https://github.com/owner/name/pull/123
+        if (preg_match('~^https://github\.com/([^/]+/[^/]+)/pull/(\d+)~', $number, $m) === 1) {
+            [$repository, $number] = [$m[1], $m[2]];
+        }
+        $number = ltrim($number, '#');
+        if (!GitHubClient::isRepository($repository) || !ctype_digit($number) || (int) $number < 1) {
+            return $this->pullRequests(['Give the repository as owner/name and a pull request number.'], $repository, $number);
+        }
+        $modes = $this->c->settings()->enabledModes();
+        $packs = $this->c->rulePacks()->active($modes);
+        if ($packs === []) {
+            return $this->pullRequests(['No rule pack is approved for an enabled mode yet. Approve the packs under Rule packs first.'], $repository, $number);
+        }
+        $now = $this->c->clock()->now();
+        try {
+            $review = $this->c->pullRequestReviewer()->review($repository, (int) $number, $packs, $now, $this->c->rulePacks()->awaitingApproval($modes));
+        } catch (GitHubException $e) {
+            $this->c->logger()->warning('Sentinel pull request report failed', ['repository' => $repository, 'pr' => $number, 'exception' => $e]);
+            return $this->pullRequests([$e->getMessage()], $repository, $number);
+        }
+        $this->c->settings()->set(self::PR_REPOSITORY_SETTING, $repository);
+        $id = $this->c->pullRequestReports()->save($review, $this->userId(), $now);
+        return $this->redirect('pull_request', ['id' => $id]);
+    }
+
+    /**
+     * One saved pull request report, with its Markdown for a comment.
+     */
+    private function pullRequest(Request $request): Response
+    {
+        $saved = $this->c->pullRequestReports()->get($request->query->getInt('id'));
+        if ($saved === null) {
+            return new Response($this->c->twig()->render('sentinel/missing.html.twig', $this->base('pull_requests')), Response::HTTP_NOT_FOUND);
+        }
+        $createdBy = (int) ($saved['row']['created_by'] ?? '0');
+        $severities = [];
+        foreach (Severity::cases() as $severity) {
+            $severities[$severity->value] = $severity->label();
+        }
+        $modes = [];
+        foreach (ModeId::cases() as $mode) {
+            $modes[$mode->value] = $mode->label();
+        }
+        return $this->render('sentinel/pull_request.html.twig', [
+            'r' => $saved['row'],
+            'report' => $saved['report'],
+            'created_by' => $this->userNames([$createdBy])[$createdBy] ?? '',
+            'severities' => $severities,
+            'mode_labels' => $modes,
+            'safer_guides' => UsOncMode::SAFER_GUIDES,
+        ], 'pull_requests');
+    }
+
+    /**
      * @param list<string> $messages
      */
     private function reportsPage(array $messages = []): Response
@@ -754,6 +845,7 @@ final readonly class SentinelController
             'tasks_available' => $this->c->taskBridgeAvailable(),
             'task_queues' => $this->taskQueues(),
             'task_queue' => $s->get(TaskBridge::QUEUE_SETTING) ?? '',
+            'github_token_set' => ($s->get(Container::GITHUB_TOKEN_SETTING) ?? '') !== '',
             'messages' => $messages,
             'can_admin' => $this->can('admin'),
         ], 'settings');
@@ -801,6 +893,12 @@ final readonly class SentinelController
             }
         }
         $s->set('onc_dual_signoff', $request->request->getBoolean('onc_dual_signoff') ? '1' : '0');
+        $token = trim($request->request->getString('github_token'));
+        if ($request->request->getBoolean('github_token_remove')) {
+            $this->c->setGitHubToken('');
+        } elseif ($token !== '') {
+            $this->c->setGitHubToken($token);
+        }
         $months = $request->request->getInt('terminology_months');
         if ($months > 0) {
             $s->set('onc_terminology_max_age_months', (string) $months);

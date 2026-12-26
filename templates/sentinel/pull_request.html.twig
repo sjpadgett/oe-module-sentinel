@@ -1,0 +1,87 @@
+{#
+ # Clinical Safety Sentinel: one pull request report
+ #
+ # @package   OpenEMR
+ # @link      https://www.open-emr.org
+ # @author    Jerry Padgett <sjpadgett@gmail.com>
+ # @copyright Copyright (c) 2026 Jerry Padgett <sjpadgett@gmail.com>
+ # @license   https://github.com/openemr/openemr/blob/master/LICENSE GNU General Public License 3
+ #}
+{% extends "sentinel/layout.html.twig" %}
+{% block content %}
+<p><a href="{{ self|attr }}?action=pull_requests">&larr; {{ "Pull requests"|xlt }}</a></p>
+<h4 class="mb-1"><a href="https://github.com/{{ r.repository|attr }}/pull/{{ r.pr_number|attr_url }}" target="_blank" rel="noopener noreferrer">{{ r.repository|text }}#{{ r.pr_number|text }}</a> {{ r.title|text }}</h4>
+<p class="small text-muted">
+    {% if r.author %}{{ "Opened by"|xlt }} {{ r.author|text }} &middot; {% endif %}
+    {{ r.pr_state|xlt }} &middot; {{ "Commit"|xlt }} <span class="sen-hash">{{ r.head_sha|slice(0, 12)|text }}</span>
+    &middot; {{ "Run"|xlt }} {{ r.created_at|text }}{% if created_by %} {{ "by"|xlt }} {{ created_by|text }}{% endif %}
+</p>
+<p class="small">{{ "Checked against the rule packs approved on this site"|xlt }}: {{ r.packs|text }}</p>
+
+{% set rules = report.rules ?? [] %}
+{% if not rules %}
+    <div class="alert alert-success">{{ "No approved rule covers anything this pull request changes."|xlt }}</div>
+{% endif %}
+{% for mode, label in mode_labels %}
+    {% set mode_rules = rules|filter(x => x.mode == mode) %}
+    {% if mode_rules %}
+    <h5 class="mt-3">{{ label|xlt }}</h5>
+    {% if mode == 'us_onc' %}
+        {% set criteria = [] %}{% set guides = [] %}
+        {% for x in mode_rules %}{% set criteria = criteria|merge(x.criteria) %}{% set guides = guides|merge(x.safer) %}{% endfor %}
+        <p class="small mb-1"><strong>{{ "Criteria to consider"|xlt }}:</strong> {% for c in criteria|sort|reduce((carry, v) => v in carry ? carry : carry|merge([v]), []) %}<span class="badge badge-secondary">{{ c|text }}</span> {% else %}{{ "none"|xlt }}{% endfor %}</p>
+        {% if guides %}<p class="small"><strong>{{ "SAFER Guides to review"|xlt }}:</strong> {% for id, name in safer_guides %}{% if id in guides %}<span class="badge badge-info">{{ name|xlt }}</span> {% endif %}{% endfor %}</p>{% endif %}
+    {% endif %}
+    <div class="table-responsive">
+    <table class="table table-sm small">
+        <thead><tr><th>{{ "Rule"|xlt }}</th><th>{{ "Suggested severity"|xlt }}</th>{% if mode == 'us_onc' %}<th>{{ "Criteria"|xlt }}</th>{% endif %}<th>{{ "Hazard to consider"|xlt }}</th>{% if mode == 'us_onc' %}<th>{{ "Check or re-test"|xlt }}</th>{% endif %}<th>{{ "What triggered it"|xlt }}</th></tr></thead>
+        {% for x in mode_rules %}
+            <tr>
+                <td><strong>{{ x.title|text }}</strong><div class="text-muted">{{ x.rule|text }}</div></td>
+                <td>{{ (severities[x.severity] ?? x.severity)|xlt }}</td>
+                {% if mode == 'us_onc' %}<td>{% for c in x.criteria %}<span class="badge badge-secondary">{{ c|text }}</span> {% endfor %}</td>{% endif %}
+                <td>{{ x.hazard|text }}</td>
+                {% if mode == 'us_onc' %}<td>{{ x.obligation|text }}{% if x.sed_review %}<div class="text-muted">{{ "SED evidence (g)(3)"|xlt }}</div>{% endif %}
+                    {% for id, name in safer_guides %}{% if id in x.safer %}<span class="badge badge-info">{{ name|xlt }}</span> {% endif %}{% endfor %}</td>{% endif %}
+                <td>{% for item in x.items|slice(0, 10) %}<div><code>{{ item|text }}</code></div>{% endfor %}{% if x.items|length > 10 %}<div class="text-muted">{{ "and"|xlt }} {{ (x.items|length - 10)|text }} {{ "more"|xlt }}</div>{% endif %}</td>
+            </tr>
+        {% endfor %}
+    </table>
+    </div>
+    {% endif %}
+{% endfor %}
+
+{% if report.tables ?? [] %}
+<p class="small"><strong>{{ "Tables created, altered or dropped"|xlt }}:</strong> {% for t in report.tables %}<code>{{ t|text }}</code> {% endfor %}</p>
+{% endif %}
+{% if report.unplaced_sql ?? [] %}
+<div class="alert alert-warning small"><strong>{{ "Check by hand."|xlt }}</strong> {{ "These statements write to a watched table without naming the item, so no rule could be matched"|xlt }}:
+    {% for s in report.unplaced_sql %}<div><code>{{ s|text }}</code></div>{% endfor %}</div>
+{% endif %}
+<p class="small text-muted">{{ (report.files ?? 0)|text }} {{ "file(s) changed"|xlt }}; {{ (report.unwatched_files ?? 0)|text }} {{ "outside the code Sentinel watches (tests, documentation, build files)."|xlt }}</p>
+{% for mode, paths in report.uncovered ?? {} %}
+<details class="small mb-2"><summary>{{ paths|length|text }} {{ "watched file(s) no rule of this mode covers"|xlt }}: {{ (mode_labels[mode] ?? mode)|xlt }}</summary>
+    {% for p in paths %}<div><code>{{ p|text }}</code></div>{% endfor %}
+</details>
+{% endfor %}
+<p class="small text-muted">{{ "This lists what to review. It does not say whether the change is safe: a clinical safety officer or certification lead decides that."|xlt }}</p>
+
+<h5 class="mt-4">{{ "Markdown for a pull request comment"|xlt }}</h5>
+<textarea id="sen-pr-markdown" class="form-control form-control-sm sen-hash" rows="12" readonly>{{ r.markdown|text }}</textarea>
+<button type="button" class="btn btn-outline-primary btn-sm mt-2" id="sen-pr-copy">{{ "Copy Markdown"|xlt }}</button>
+<span id="sen-pr-copied" class="small text-success ml-2 d-none">{{ "Copied"|xlt }}</span>
+<p class="small text-muted mt-1">{{ "Paste it as a comment on the pull request. It starts with a hidden marker, so the GitHub action can update the same comment later."|xlt }}</p>
+<script>
+    document.getElementById('sen-pr-copy').addEventListener('click', function () {
+        var text = document.getElementById('sen-pr-markdown');
+        var done = function () { document.getElementById('sen-pr-copied').classList.remove('d-none'); };
+        if (navigator.clipboard && window.isSecureContext) {
+            navigator.clipboard.writeText(text.value).then(done);
+        } else {
+            text.select();
+            document.execCommand('copy');
+            done();
+        }
+    });
+</script>
+{% endblock %}

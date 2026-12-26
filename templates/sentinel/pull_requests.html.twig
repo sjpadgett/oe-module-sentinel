@@ -1,0 +1,65 @@
+{#
+ # Clinical Safety Sentinel: run a pull request report and list the ones already run
+ #
+ # @package   OpenEMR
+ # @link      https://www.open-emr.org
+ # @author    Jerry Padgett <sjpadgett@gmail.com>
+ # @copyright Copyright (c) 2026 Jerry Padgett <sjpadgett@gmail.com>
+ # @license   https://github.com/openemr/openemr/blob/master/LICENSE GNU General Public License 3
+ #}
+{% extends "sentinel/layout.html.twig" %}
+{% block content %}
+<p class="text-muted">{{ "Before a change is merged, see which clinical safety and certification rules it touches. Sentinel reads the pull request from GitHub, matches the files it changes against the rule packs approved on this site, and keeps the report so it can be pasted into the pull request and found again. Nothing from the change is installed or run."|xlt }}</p>
+
+<div class="row">
+<div class="col-lg-5 mb-3">
+    <h5>{{ "Run a report"|xlt }}</h5>
+    {% if perm.review %}
+    <form method="post" action="{{ self|attr }}?action=pr_scan">
+        <input type="hidden" name="csrf_token_form" value="{{ csrf|attr }}">
+        <div class="form-row">
+            <div class="col-7"><label class="small mb-0" for="pr-repository">{{ "Repository"|xlt }}</label>
+                <input type="text" name="repository" id="pr-repository" class="form-control form-control-sm" value="{{ repository|attr }}" placeholder="owner/name" required></div>
+            <div class="col-5"><label class="small mb-0" for="pr-number">{{ "Pull request"|xlt }}</label>
+                <input type="text" name="number" id="pr-number" class="form-control form-control-sm" value="{{ number|attr }}" placeholder="{{ "number or link"|xla }}" required></div>
+        </div>
+        <button class="btn btn-primary btn-sm mt-2"{{ packs ? '' : ' disabled' }}>{{ "Run report"|xlt }}</button>
+    </form>
+    {% else %}
+    <p class="text-muted">{{ "Running a report needs Sentinel review permission."|xlt }}</p>
+    {% endif %}
+    <h6 class="mt-3">{{ "Checked against"|xlt }}</h6>
+    {% if packs %}
+    <ul class="small mb-1">{% for p in packs %}<li>{{ p.name|text }} v{{ p.version|text }} <span class="text-muted">({{ p.mode.label|xlt }})</span></li>{% endfor %}</ul>
+    <p class="small text-muted">{{ "The approved versions of the packs for this site's enabled modes. Approve a new version under Rule packs and later reports use it."|xlt }}</p>
+    {% if unapproved %}
+    <p class="small text-warning mb-1">{{ "Not checked until approved"|xlt }}:</p>
+    <ul class="small text-warning">{% for p in unapproved %}<li>{{ p.name|text }} v{{ p.version|text }} <span class="text-muted">({{ p.mode.label|xlt }})</span></li>{% endfor %}</ul>
+    {% endif %}
+    {% else %}
+    <p class="small text-danger">{{ "No rule pack is approved for an enabled mode yet. Approve the packs under Rule packs first."|xlt }}</p>
+    {% endif %}
+    <p class="small text-muted">{% if token_set %}{{ "GitHub is read with the token stored in Settings."|xlt }}{% else %}{{ "GitHub is read without a token: public repositories only, about twenty reports an hour. Add a token in Settings for more."|xlt }}{% endif %}</p>
+</div>
+<div class="col-lg-7">
+    <h5>{{ "Reports run"|xlt }}</h5>
+    <div class="table-responsive">
+    <table class="table table-sm small">
+        <thead><tr><th>{{ "Pull request"|xlt }}</th><th>{{ "State"|xlt }}</th><th>{{ "Files"|xlt }}</th><th>{{ "Rules"|xlt }}</th><th>{{ "Run"|xlt }}</th></tr></thead>
+        {% for r in reports %}
+            <tr>
+                <td><a href="{{ self|attr }}?action=pull_request&id={{ r.id|attr_url }}">{{ r.repository|text }}#{{ r.pr_number|text }}</a>
+                    <div class="text-muted">{{ r.title|text }}{% if r.author %} &middot; {{ r.author|text }}{% endif %}</div></td>
+                <td>{{ r.pr_state|xlt }}<div class="sen-hash">{{ r.head_sha|slice(0, 12)|text }}</div></td>
+                <td>{{ r.files_changed|text }}</td>
+                <td>{{ r.rules_found|text }}</td>
+                <td>{{ r.created_at|text }}<div class="text-muted">{{ (users[r.created_by] ?? '')|text }}</div></td>
+            </tr>
+        {% else %}
+            <tr><td colspan="5" class="text-muted">{{ "No reports yet."|xlt }}</td></tr>
+        {% endfor %}
+    </table>
+    </div>
+</div>
+</div>
+{% endblock %}

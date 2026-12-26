@@ -117,6 +117,20 @@ final readonly class RulePackRepository
     }
 
     /**
+     * Packs of an enabled mode whose current version is not approved, so scans and reports leave them out.
+     *
+     * @param list<ModeId> $enabledModes
+     * @return list<RulePack>
+     */
+    public function awaitingApproval(array $enabledModes): array
+    {
+        return array_values(array_filter(
+            $this->all(),
+            fn (RulePack $pack): bool => in_array($pack->mode, $enabledModes, true) && $this->approval($pack) === null,
+        ));
+    }
+
+    /**
      * @return ?array{approved_by: int, approved_at: string, registration: string}
      */
     public function approval(RulePack $pack): ?array

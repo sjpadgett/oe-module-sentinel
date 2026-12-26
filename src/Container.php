@@ -19,6 +19,7 @@ declare(strict_types=1);
 namespace OpenEMR\Modules\Sentinel;
 
 use OpenEMR\BC\ServiceContainer;
+use OpenEMR\Common\Crypto\CryptoGenException;
 use OpenEMR\Core\OEGlobalsBag;
 use OpenEMR\Modules\Sentinel\Attribution\AuditLogAttributor;
 use OpenEMR\Modules\Sentinel\Domain\ModeId;
@@ -40,6 +41,10 @@ use OpenEMR\Modules\Sentinel\Operations\Surveillance;
 use OpenEMR\Modules\Sentinel\Reports\HazardLogExporter;
 use OpenEMR\Modules\Sentinel\Reports\ReportCurrency;
 use OpenEMR\Modules\Sentinel\Reports\ReportRepository;
+use OpenEMR\Modules\Sentinel\Review\GitHubClient;
+use OpenEMR\Modules\Sentinel\Review\PullRequestReportRepository;
+use OpenEMR\Modules\Sentinel\Review\PullRequestReviewer;
+use OpenEMR\Modules\Sentinel\Review\ReviewImpact;
 use OpenEMR\Modules\Sentinel\Rules\RuleMatcher;
 use OpenEMR\Modules\Sentinel\Rules\RulePackParser;
 use OpenEMR\Modules\Sentinel\Rules\RulePackRepository;
@@ -71,6 +76,7 @@ use OpenEMR\Modules\Sentinel\Workflow\TransitionGuard;
 use OpenEMR\Services\VersionService;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
+use Symfony\Component\HttpClient\HttpClient;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 use Twig\Environment;
 use Twig\Loader\FilesystemLoader;
@@ -78,6 +84,7 @@ use Twig\Loader\FilesystemLoader;
 final class Container
 {
     public const MODULE_DIR = 'oe-module-sentinel';
+    public const GITHUB_TOKEN_SETTING = 'github_token';
 
     private static ?self $instance = null;
 
@@ -345,6 +352,47 @@ final class Container
     public function hazardLog(): HazardLogExporter
     {
         return new HazardLogExporter($this->findings());
+    }
+
+    /**
+     * Pull request reports from GitHub, run against the packs this site has approved.
+     */
+    public function pullRequestReviewer(): PullRequestReviewer
+    {
+        return new PullRequestReviewer(
+            new GitHubClient(HttpClient::create(), $this->gitHubToken()),
+            new ReviewImpact(new UpgradeImpact(new RuleMatcher(), $this->policies()), $this->policies()),
+        );
+    }
+
+    public function pullRequestReports(): PullRequestReportRepository
+    {
+        return new PullRequestReportRepository();
+    }
+
+    /**
+     * The GitHub token from Settings, or empty when none is set or it can no longer be decrypted.
+     */
+    public function gitHubToken(): string
+    {
+        $stored = $this->settings()->get(self::GITHUB_TOKEN_SETTING) ?? '';
+        if ($stored === '') {
+            return '';
+        }
+        try {
+            return ServiceContainer::getCrypto()->decryptFromDatabase($stored);
+        } catch (CryptoGenException $e) {
+            $this->logger()->warning('Sentinel could not decrypt the stored GitHub token; reports run without it', ['exception' => $e]);
+            return '';
+        }
+    }
+
+    /**
+     * Store a GitHub token encrypted, or remove it when empty.
+     */
+    public function setGitHubToken(string $token): void
+    {
+        $this->settings()->set(self::GITHUB_TOKEN_SETTING, $token === '' ? '' : ServiceContainer::getCrypto()->encryptForDatabase($token));
     }
 
     public function twig(): Environment

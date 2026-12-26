@@ -261,3 +261,25 @@ CREATE TABLE `mod_sentinel_operation` (
   PRIMARY KEY (`mode`, `rule_id`)
 ) ENGINE=InnoDB COMMENT='Latest result of each operational check; totals only, no patient data';
 #EndIf
+
+#IfNotTable mod_sentinel_pr_report
+CREATE TABLE `mod_sentinel_pr_report` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `repository` VARCHAR(140) NOT NULL COMMENT 'owner/name on GitHub',
+  `pr_number` INT UNSIGNED NOT NULL,
+  `title` VARCHAR(255) NOT NULL DEFAULT '',
+  `author` VARCHAR(64) NOT NULL DEFAULT '',
+  `pr_state` VARCHAR(16) NOT NULL DEFAULT '' COMMENT 'open, closed or merged when the report ran',
+  `head_sha` CHAR(40) NOT NULL,
+  `merge_base` CHAR(40) NOT NULL,
+  `files_changed` INT UNSIGNED NOT NULL DEFAULT 0,
+  `rules_found` INT UNSIGNED NOT NULL DEFAULT 0,
+  `packs` VARCHAR(1000) NOT NULL DEFAULT '' COMMENT 'Approved packs the change was checked against, name vN',
+  `report_json` MEDIUMTEXT NOT NULL,
+  `markdown` MEDIUMTEXT NOT NULL,
+  `created_by` INT NOT NULL,
+  `created_at` DATETIME NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `repository_pr` (`repository`, `pr_number`)
+) ENGINE=InnoDB COMMENT='Pull request impact reports run from OpenEMR; no patient data';
+#EndIf
