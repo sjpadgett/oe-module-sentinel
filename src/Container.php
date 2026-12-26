@@ -360,9 +360,17 @@ final class Container
     public function pullRequestReviewer(): PullRequestReviewer
     {
         return new PullRequestReviewer(
-            new GitHubClient(HttpClient::create(), $this->gitHubToken()),
+            $this->gitHub(),
             new ReviewImpact(new UpgradeImpact(new RuleMatcher(), $this->policies()), $this->policies()),
         );
+    }
+
+    /**
+     * GitHub, read with the token from Settings when one is stored.
+     */
+    public function gitHub(): GitHubClient
+    {
+        return new GitHubClient(HttpClient::create(), $this->gitHubToken());
     }
 
     public function pullRequestReports(): PullRequestReportRepository

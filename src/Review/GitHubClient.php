@@ -106,12 +106,109 @@ final readonly class GitHubClient
     public function read(string $repository, string $sha, string $path): string
     {
         $url = self::RAW . '/' . $repository . '/' . self::sha($sha) . '/' . implode('/', array_map(rawurlencode(...), explode('/', $path)));
-        $response = $this->send($url, []);
+        $response = $this->send('GET', $url, []);
         $status = $this->status($response);
         if ($status !== 200) {
             throw new GitHubException(self::failure($response, $status, 'GitHub did not return ' . $path . ' at ' . substr($sha, 0, 12) . '.'));
         }
         return $this->content($response);
+    }
+
+    /**
+     * Open pull requests in a repository, newest activity first.
+     *
+     * @param string $label only pull requests with this label; empty for any
+     * @param string $terms more search words or qualifiers, as typed on GitHub
+     * @return list<GitHubSearchHit>
+     * @throws GitHubException
+     */
+    public function search(string $repository, string $label, string $terms, int $limit = 50): array
+    {
+        if (!self::isRepository($repository)) {
+            throw new GitHubException('Give the repository as owner/name.');
+        }
+        $query = self::searchQuery($repository, $label, $terms);
+        $found = $this->api('/search/issues?' . http_build_query(['q' => $query, 'sort' => 'updated', 'order' => 'desc', 'per_page' => max(1, min(100, $limit))]), 'GitHub has no repository ' . $repository . ', or it is private and Sentinel has no token for it.');
+        $hits = [];
+        foreach (self::map($found, 'items') as $item) {
+            if (!is_array($item) || !is_int($item['number'] ?? null)) {
+                continue;
+            }
+            $labels = [];
+            foreach (self::map($item, 'labels') as $l) {
+                if (is_array($l) && self::text($l, 'name') !== '') {
+                    $labels[] = self::text($l, 'name');
+                }
+            }
+            $hits[] = new GitHubSearchHit(
+                $repository,
+                $item['number'],
+                self::text($item, 'title'),
+                self::text(self::map($item, 'user'), 'login'),
+                self::text($item, 'updated_at'),
+                ($item['draft'] ?? false) === true,
+                $labels,
+            );
+        }
+        return $hits;
+    }
+
+    /**
+     * The search GitHub runs: open pull requests in the repository, with the label and any extra terms.
+     */
+    public static function searchQuery(string $repository, string $label, string $terms): string
+    {
+        $label = trim(str_replace(['"', "\r", "\n"], '', $label));
+        $terms = trim(str_replace(["\r", "\n"], ' ', $terms));
+        return 'repo:' . $repository . ' is:pr is:open'
+            . ($label === '' ? '' : ' label:"' . $label . '"')
+            . ($terms === '' ? '' : ' ' . $terms);
+    }
+
+    /**
+     * The commit a pull request's branch is at now.
+     *
+     * @throws GitHubException
+     */
+    public function headSha(string $repository, int $number): string
+    {
+        $pull = $this->api('/repos/' . $repository . '/pulls/' . $number, 'GitHub has no pull request ' . $number . ' in ' . $repository . '.');
+        return self::sha(self::text(self::map($pull, 'head'), 'sha'));
+    }
+
+    /**
+     * Post a report as a comment on a pull request. The token's own earlier
+     * comment holding the marker is updated instead, so each pull request
+     * carries one report that follows its latest push.
+     *
+     * @return string the comment's address on GitHub
+     * @throws GitHubException
+     */
+    public function comment(string $repository, int $number, string $body, string $marker): string
+    {
+        if ($this->token === '') {
+            throw new GitHubException('Commenting needs a GitHub token with write access to pull requests. Add one in Settings.');
+        }
+        $login = self::text($this->api('/user', ''), 'login');
+        $existing = null;
+        for ($page = 1; $page <= 10 && $existing === null; $page++) {
+            $list = $this->api('/repos/' . $repository . '/issues/' . $number . '/comments?per_page=100&page=' . $page, 'GitHub has no pull request ' . $number . ' in ' . $repository . '.');
+            foreach ($list as $c) {
+                if (is_array($c) && is_int($c['id'] ?? null) && str_contains(self::text($c, 'body'), $marker) && $login !== '' && self::text(self::map($c, 'user'), 'login') === $login) {
+                    $existing = $c['id'];
+                    break;
+                }
+            }
+            if (count($list) < 100) {
+                break;
+            }
+        }
+        $forbidden = 'GitHub would not let the token in Settings comment on ' . $repository . '#' . $number . '.';
+        $answer = $existing === null
+            ? $this->api('/repos/' . $repository . '/issues/' . $number . '/comments', $forbidden, 'POST', ['body' => $body])
+            : $this->api('/repos/' . $repository . '/issues/comments/' . $existing, $forbidden, 'PATCH', ['body' => $body]);
+        $url = self::text($answer, 'html_url');
+        return str_starts_with($url, 'https://github.com/') ? $url : 'https://github.com/' . $repository . '/pull/' . $number;
     }
 
     /**
@@ -150,15 +247,16 @@ final readonly class GitHubClient
     /**
      * A GitHub API answer as an array.
      *
-     * @param string $notFound what to say when GitHub answers 404
+     * @param string                    $notFound what to say when GitHub answers 404
+     * @param ?array<string, string>    $body     sent as JSON
      * @return array<mixed>
      * @throws GitHubException
      */
-    private function api(string $path, string $notFound): array
+    private function api(string $path, string $notFound, string $method = 'GET', ?array $body = null): array
     {
-        $response = $this->send(self::API . $path, ['Accept' => 'application/vnd.github+json', 'X-GitHub-Api-Version' => '2022-11-28']);
+        $response = $this->send($method, self::API . $path, ['Accept' => 'application/vnd.github+json', 'X-GitHub-Api-Version' => '2022-11-28'], $body);
         $status = $this->status($response);
-        if ($status !== 200) {
+        if ($status < 200 || $status > 299) {
             throw new GitHubException(self::failure($response, $status, $notFound));
         }
         try {
@@ -170,20 +268,25 @@ final readonly class GitHubClient
     }
 
     /**
-     * @param array<string, string> $headers
+     * @param array<string, string>  $headers
+     * @param ?array<string, string> $body sent as JSON
      * @throws GitHubException
      */
-    private function send(string $url, array $headers): ResponseInterface
+    private function send(string $method, string $url, array $headers, ?array $body = null): ResponseInterface
     {
         if ($this->token !== '') {
             $headers['Authorization'] = 'Bearer ' . $this->token;
         }
+        $options = [
+            'headers' => ['User-Agent' => self::AGENT, ...$headers],
+            'timeout' => 30,
+            'max_redirects' => 3,
+        ];
+        if ($body !== null) {
+            $options['json'] = $body;
+        }
         try {
-            return $this->http->request('GET', $url, [
-                'headers' => ['User-Agent' => self::AGENT, ...$headers],
-                'timeout' => 30,
-                'max_redirects' => 3,
-            ]);
+            return $this->http->request($method, $url, $options);
         } catch (ExceptionInterface $e) {
             throw new GitHubException('This server could not reach GitHub.', 0, $e);
         }
@@ -229,6 +332,8 @@ final readonly class GitHubClient
         }
         return match ($status) {
             401 => 'GitHub refused the token in Settings. Replace it or remove it.',
+            403 => 'GitHub refused: the token in Settings lacks the access this needs, or the conversation is locked.',
+            422 => 'GitHub could not run that search. Check the label and search words.',
             404 => $notFound !== '' ? $notFound : 'GitHub found nothing at that address.',
             default => 'GitHub answered with status ' . $status . '.',
         };

@@ -86,7 +86,7 @@
         <label class="form-check-label" for="github-token-remove">{{ "Remove the stored token"|xlt }}</label>
     </div>
     {% endif %}
-    <p class="small text-muted mt-1">{{ "Public repositories need no token. Without one, GitHub allows 60 requests an hour from this server, enough for about twenty reports. A fine-grained token with read-only access to pull requests and contents raises the limit and reads private repositories. It is stored encrypted."|xlt }}</p>
+    <p class="small text-muted mt-1">{{ "Public repositories need no token. Without one, GitHub allows 60 requests an hour from this server, enough for about twenty reports. A fine-grained token raises the limit: read-only access to pull requests and contents reads private repositories, and write access to pull requests lets reviewers post reports as comments. It is stored encrypted."|xlt }}</p>
     {% if can_admin %}<button class="btn btn-primary btn-sm mt-2">{{ "Save"|xlt }}</button>{% else %}<p class="text-muted">{{ "Only Sentinel administrators can change settings."|xlt }}</p>{% endif %}
 </form>
 {% endblock %}

@@ -41,6 +41,7 @@ use OpenEMR\Modules\Sentinel\Reports\ReportKind;
 use OpenEMR\Modules\Sentinel\Reports\SafetySnapshot;
 use OpenEMR\Modules\Sentinel\Review\GitHubClient;
 use OpenEMR\Modules\Sentinel\Review\GitHubException;
+use OpenEMR\Modules\Sentinel\Review\MarkdownReport;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\RowValue;
 use OpenEMR\Modules\Sentinel\Upgrade\ManifestException;
 use OpenEMR\Modules\Sentinel\Upgrade\ManifestStore;
@@ -58,6 +59,8 @@ final readonly class SentinelController
 {
     private const PR_REPOSITORY_SETTING = 'pr_repository';
     private const DEFAULT_PR_REPOSITORY = 'openemr/openemr';
+    private const PR_LABEL_SETTING = 'pr_label';
+    private const DEFAULT_PR_LABEL = 'Status: Needs Informatics Review';
     private const OPEN_STATES = [FindingState::Open, FindingState::Assessed, FindingState::Mitigated, FindingState::Accepted, FindingState::NotHazard];
 
     public function __construct(
@@ -90,6 +93,7 @@ final readonly class SentinelController
                 'upload_manifest' => $this->uploadManifest($request),
                 'raise_predicted' => $this->raisePredicted($request),
                 'pr_scan' => $this->pullRequestScan($request),
+                'pr_comment' => $this->pullRequestComment($request),
                 default => new Response('', Response::HTTP_NOT_FOUND),
             };
         }
@@ -101,8 +105,8 @@ final readonly class SentinelController
             'scans' => $this->scans(),
             'surveillance' => $this->surveillance(),
             'upgrades' => $this->upgrades($request->query->getString('target')),
-            'pull_requests' => $this->pullRequests(),
-            'pull_request' => $this->pullRequest($request),
+            'pull_requests' => $this->pullRequests($request),
+            'pull_request' => $this->pullRequest($request->query->getInt('id')),
             'reports' => $this->reportsPage(),
             'hazard_log' => $this->hazardLogCsv(),
             'safety_report' => $this->safetyReport($request),
@@ -601,21 +605,48 @@ final readonly class SentinelController
     }
 
     /**
-     * The form to run a pull request report and the reports already run.
+     * Open pull requests to choose from, by label or search, the form to run a
+     * report on one, and the reports already run.
      *
      * @param list<string> $messages
      */
-    private function pullRequests(array $messages = [], string $repository = '', string $number = ''): Response
+    private function pullRequests(Request $request, array $messages = [], string $number = ''): Response
     {
+        $settings = $this->c->settings();
+        $repository = trim($request->query->getString('repository', $request->request->getString('repository')));
+        if (!GitHubClient::isRepository($repository)) {
+            $repository = $settings->get(self::PR_REPOSITORY_SETTING) ?? self::DEFAULT_PR_REPOSITORY;
+        }
+        $label = $request->query->has('label') ? trim($request->query->getString('label')) : ($settings->get(self::PR_LABEL_SETTING) ?? self::DEFAULT_PR_LABEL);
+        $terms = trim($request->query->getString('terms'));
+        if ($request->query->has('label')) {
+            $settings->set(self::PR_LABEL_SETTING, $label);
+        }
+        $hits = [];
+        $searchError = '';
+        try {
+            $hits = $this->c->gitHub()->search($repository, $label, $terms);
+        } catch (GitHubException $e) {
+            $this->c->logger()->warning('Sentinel pull request search failed', ['repository' => $repository, 'exception' => $e]);
+            $searchError = $e->getMessage();
+        }
         $reports = $this->c->pullRequestReports()->latest();
+        $userIds = array_map(static fn (array $r): int => (int) ($r['created_by'] ?? '0'), $reports);
         return $this->render('sentinel/pull_requests.html.twig', [
             'reports' => $reports,
-            'users' => $this->userNames(array_values(array_unique(array_map(static fn (array $r): int => (int) ($r['created_by'] ?? '0'), $reports)))),
-            'repository' => $repository !== '' ? $repository : ($this->c->settings()->get(self::PR_REPOSITORY_SETTING) ?? self::DEFAULT_PR_REPOSITORY),
+            'users' => $this->userNames(array_values(array_unique($userIds))),
+            'repository' => $repository,
+            'label' => $label,
+            'terms' => $terms,
+            'query' => GitHubClient::searchQuery($repository, $label, $terms),
+            'hits' => $hits,
+            'reported' => $this->c->pullRequestReports()->latestFor($repository, array_map(static fn ($h): int => $h->number, $hits)),
+            'search_error' => $searchError,
+            'default_label' => self::DEFAULT_PR_LABEL,
             'number' => $number,
-            'packs' => $this->c->rulePacks()->active($this->c->settings()->enabledModes()),
-            'unapproved' => $this->c->rulePacks()->awaitingApproval($this->c->settings()->enabledModes()),
-            'token_set' => ($this->c->settings()->get(Container::GITHUB_TOKEN_SETTING) ?? '') !== '',
+            'packs' => $this->c->rulePacks()->active($settings->enabledModes()),
+            'unapproved' => $this->c->rulePacks()->awaitingApproval($settings->enabledModes()),
+            'token_set' => ($settings->get(Container::GITHUB_TOKEN_SETTING) ?? '') !== '',
             'messages' => $messages,
         ], 'pull_requests');
     }
@@ -628,7 +659,7 @@ final readonly class SentinelController
         $repository = trim($request->request->getString('repository'));
         $number = trim($request->request->getString('number'));
         if (!$this->can('review')) {
-            return $this->pullRequests(['You do not have permission to run pull request reports.'], $repository, $number);
+            return $this->pullRequests($request, ['You do not have permission to run pull request reports.'], $number);
         }
         // A pasted link names both: https://github.com/owner/name/pull/123
         if (preg_match('~^https://github\.com/([^/]+/[^/]+)/pull/(\d+)~', $number, $m) === 1) {
@@ -636,19 +667,19 @@ final readonly class SentinelController
         }
         $number = ltrim($number, '#');
         if (!GitHubClient::isRepository($repository) || !ctype_digit($number) || (int) $number < 1) {
-            return $this->pullRequests(['Give the repository as owner/name and a pull request number.'], $repository, $number);
+            return $this->pullRequests($request, ['Give the repository as owner/name and a pull request number.'], $number);
         }
         $modes = $this->c->settings()->enabledModes();
         $packs = $this->c->rulePacks()->active($modes);
         if ($packs === []) {
-            return $this->pullRequests(['No rule pack is approved for an enabled mode yet. Approve the packs under Rule packs first.'], $repository, $number);
+            return $this->pullRequests($request, ['No rule pack is approved for an enabled mode yet. Approve the packs under Rule packs first.'], $number);
         }
         $now = $this->c->clock()->now();
         try {
             $review = $this->c->pullRequestReviewer()->review($repository, (int) $number, $packs, $now, $this->c->rulePacks()->awaitingApproval($modes));
         } catch (GitHubException $e) {
             $this->c->logger()->warning('Sentinel pull request report failed', ['repository' => $repository, 'pr' => $number, 'exception' => $e]);
-            return $this->pullRequests([$e->getMessage()], $repository, $number);
+            return $this->pullRequests($request, [$e->getMessage()], $number);
         }
         $this->c->settings()->set(self::PR_REPOSITORY_SETTING, $repository);
         $id = $this->c->pullRequestReports()->save($review, $this->userId(), $now);
@@ -656,15 +687,19 @@ final readonly class SentinelController
     }
 
     /**
-     * One saved pull request report, with its Markdown for a comment.
+     * One saved pull request report, with its Markdown and the button to post it.
+     *
+     * @param list<string> $messages
      */
-    private function pullRequest(Request $request): Response
+    private function pullRequest(int $id, array $messages = []): Response
     {
-        $saved = $this->c->pullRequestReports()->get($request->query->getInt('id'));
+        $saved = $this->c->pullRequestReports()->get($id);
         if ($saved === null) {
             return new Response($this->c->twig()->render('sentinel/missing.html.twig', $this->base('pull_requests')), Response::HTTP_NOT_FOUND);
         }
         $createdBy = (int) ($saved['row']['created_by'] ?? '0');
+        $commentedBy = (int) ($saved['row']['commented_by'] ?? '0');
+        $names = $this->userNames(array_values(array_unique([$createdBy, $commentedBy])));
         $severities = [];
         foreach (Severity::cases() as $severity) {
             $severities[$severity->value] = $severity->label();
@@ -676,11 +711,44 @@ final readonly class SentinelController
         return $this->render('sentinel/pull_request.html.twig', [
             'r' => $saved['row'],
             'report' => $saved['report'],
-            'created_by' => $this->userNames([$createdBy])[$createdBy] ?? '',
+            'created_by' => $names[$createdBy] ?? '',
+            'commented_by' => $names[$commentedBy] ?? '',
+            'token_set' => ($this->c->settings()->get(Container::GITHUB_TOKEN_SETTING) ?? '') !== '',
+            'messages' => $messages,
             'severities' => $severities,
             'mode_labels' => $modes,
             'safer_guides' => UsOncMode::SAFER_GUIDES,
         ], 'pull_requests');
+    }
+
+    /**
+     * Post a saved report on its pull request, as long as the pull request has not moved on since.
+     */
+    private function pullRequestComment(Request $request): Response
+    {
+        $id = $request->request->getInt('id');
+        $saved = $this->c->pullRequestReports()->get($id);
+        if ($saved === null) {
+            return new Response('', Response::HTTP_NOT_FOUND);
+        }
+        if (!$this->can('review')) {
+            return $this->pullRequest($id, ['You do not have permission to comment on pull requests.']);
+        }
+        $repository = $saved['row']['repository'] ?? '';
+        $number = (int) ($saved['row']['pr_number'] ?? '0');
+        $github = $this->c->gitHub();
+        try {
+            $head = $github->headSha($repository, $number);
+            if ($head !== ($saved['row']['head_sha'] ?? '')) {
+                return $this->pullRequest($id, ['The pull request has new commits since this report. Run the report again, then comment.']);
+            }
+            $url = $github->comment($repository, $number, $saved['row']['markdown'] ?? '', MarkdownReport::MARKER);
+        } catch (GitHubException $e) {
+            $this->c->logger()->warning('Sentinel could not comment on a pull request', ['repository' => $repository, 'pr' => $number, 'exception' => $e]);
+            return $this->pullRequest($id, [$e->getMessage()]);
+        }
+        $this->c->pullRequestReports()->markCommented($id, $url, $this->userId(), $this->c->clock()->now());
+        return $this->redirect('pull_request', ['id' => $id]);
     }
 
     /**

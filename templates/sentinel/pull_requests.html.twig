@@ -1,5 +1,5 @@
 {#
- # Clinical Safety Sentinel: run a pull request report and list the ones already run
+ # Clinical Safety Sentinel: find pull requests, run a report on one, and list the ones already run
  #
  # @package   OpenEMR
  # @link      https://www.open-emr.org
@@ -8,22 +8,70 @@
  # @license   https://github.com/openemr/openemr/blob/master/LICENSE GNU General Public License 3
  #}
 {% extends "sentinel/layout.html.twig" %}
+{% macro run_button(repository, number, csrf, self, enabled, label) %}
+<form method="post" action="{{ self|attr }}?action=pr_scan" class="d-inline">
+    <input type="hidden" name="csrf_token_form" value="{{ csrf|attr }}">
+    <input type="hidden" name="repository" value="{{ repository|attr }}">
+    <input type="hidden" name="number" value="{{ number|attr }}">
+    <button class="btn btn-sm btn-outline-primary text-nowrap"{{ enabled ? '' : ' disabled' }}>{{ label|xlt }}</button>
+</form>
+{% endmacro %}
 {% block content %}
-<p class="text-muted">{{ "Before a change is merged, see which clinical safety and certification rules it touches. Sentinel reads the pull request from GitHub, matches the files it changes against the rule packs approved on this site, and keeps the report so it can be pasted into the pull request and found again. Nothing from the change is installed or run."|xlt }}</p>
+{% import _self as m %}
+<p class="text-muted">{{ "Before a change is merged, see which clinical safety and certification rules it touches. Sentinel reads the pull request from GitHub, matches the files it changes against the rule packs approved on this site, keeps the report, and can post it on the pull request. Nothing from the change is installed or run."|xlt }}</p>
 
 <div class="row">
-<div class="col-lg-5 mb-3">
-    <h5>{{ "Run a report"|xlt }}</h5>
+<div class="col-xl-8 mb-3">
+    <h5>{{ "Find a pull request"|xlt }}</h5>
+    <form method="get" action="{{ self|attr }}" class="mb-2">
+        <input type="hidden" name="action" value="pull_requests">
+        <div class="form-row">
+            <div class="col-md-3"><label class="small mb-0" for="pr-repository">{{ "Repository"|xlt }}</label>
+                <input type="text" name="repository" id="pr-repository" class="form-control form-control-sm" value="{{ repository|attr }}" placeholder="owner/name" required></div>
+            <div class="col-md-4"><label class="small mb-0" for="pr-label">{{ "Label"|xlt }}</label>
+                <input type="text" name="label" id="pr-label" class="form-control form-control-sm" value="{{ label|attr }}" list="pr-labels" placeholder="{{ "any label"|xla }}">
+                <datalist id="pr-labels"><option value="{{ default_label|attr }}"></option></datalist></div>
+            <div class="col-md-3"><label class="small mb-0" for="pr-terms">{{ "Search"|xlt }}</label>
+                <input type="search" name="terms" id="pr-terms" class="form-control form-control-sm" value="{{ terms|attr }}" placeholder="{{ "words, author:name, 16724"|xla }}"></div>
+            <div class="col-md-2 d-flex align-items-end"><button class="btn btn-sm btn-secondary btn-block mt-2">{{ "Find"|xlt }}</button></div>
+        </div>
+        <div class="small text-muted mt-1">{{ "Open pull requests matching"|xlt }} <code>{{ query|text }}</code>. {{ "Clear the label to search every open pull request."|xlt }}</div>
+    </form>
+    {% if search_error %}
+        <div class="alert alert-warning small">{{ search_error|xlt }}</div>
+    {% else %}
+    <div class="table-responsive">
+    <table class="table table-sm small">
+        <thead><tr><th>{{ "Pull request"|xlt }}</th><th>{{ "Updated"|xlt }}</th><th>{{ "Last report"|xlt }}</th><th></th></tr></thead>
+        {% for h in hits %}
+            {% set last = reported[h.number] ?? null %}
+            <tr>
+                <td><a href="https://github.com/{{ h.repository|attr }}/pull/{{ h.number|attr_url }}" target="_blank" rel="noopener noreferrer">#{{ h.number|text }}</a> {{ h.title|text }}
+                    {% if h.draft %}<span class="badge badge-light">{{ "draft"|xlt }}</span>{% endif %}
+                    <div class="text-muted">{{ h.author|text }}{% for l in h.labels %} <span class="badge badge-light">{{ l|text }}</span>{% endfor %}</div></td>
+                <td class="text-nowrap">{{ h.updatedAt|slice(0, 10)|text }}</td>
+                <td>{% if last %}<a href="{{ self|attr }}?action=pull_request&id={{ last.id|attr_url }}">{{ last.created_at|slice(0, 10)|text }}</a>
+                    <div class="text-muted">{{ last.rules_found|text }} {{ "rules"|xlt }}{% if last.comment_url %} &middot; {{ "commented"|xlt }}{% endif %}</div>{% else %}<span class="text-muted">{{ "none"|xlt }}</span>{% endif %}</td>
+                <td class="text-right">{% if perm.review %}{{ m.run_button(h.repository, h.number, csrf, self, packs is not empty, last ? "Run again" : "Run report") }}{% endif %}</td>
+            </tr>
+        {% else %}
+            <tr><td colspan="4" class="text-muted">{{ "No open pull request matches."|xlt }}</td></tr>
+        {% endfor %}
+    </table>
+    </div>
+    {% endif %}
+</div>
+<div class="col-xl-4 mb-3">
+    <h5>{{ "Run by number"|xlt }}</h5>
     {% if perm.review %}
     <form method="post" action="{{ self|attr }}?action=pr_scan">
         <input type="hidden" name="csrf_token_form" value="{{ csrf|attr }}">
-        <div class="form-row">
-            <div class="col-7"><label class="small mb-0" for="pr-repository">{{ "Repository"|xlt }}</label>
-                <input type="text" name="repository" id="pr-repository" class="form-control form-control-sm" value="{{ repository|attr }}" placeholder="owner/name" required></div>
-            <div class="col-5"><label class="small mb-0" for="pr-number">{{ "Pull request"|xlt }}</label>
-                <input type="text" name="number" id="pr-number" class="form-control form-control-sm" value="{{ number|attr }}" placeholder="{{ "number or link"|xla }}" required></div>
+        <input type="hidden" name="repository" value="{{ repository|attr }}">
+        <div class="input-group input-group-sm">
+            <input type="text" name="number" class="form-control" value="{{ number|attr }}" placeholder="{{ "number or link"|xla }}" aria-label="{{ "Pull request"|xla }}" required>
+            <div class="input-group-append"><button class="btn btn-primary"{{ packs ? '' : ' disabled' }}>{{ "Run report"|xlt }}</button></div>
         </div>
-        <button class="btn btn-primary btn-sm mt-2"{{ packs ? '' : ' disabled' }}>{{ "Run report"|xlt }}</button>
+        <div class="small text-muted mt-1">{{ "In"|xlt }} {{ repository|text }}, {{ "or paste any pull request link"|xlt }}.</div>
     </form>
     {% else %}
     <p class="text-muted">{{ "Running a report needs Sentinel review permission."|xlt }}</p>
@@ -39,27 +87,27 @@
     {% else %}
     <p class="small text-danger">{{ "No rule pack is approved for an enabled mode yet. Approve the packs under Rule packs first."|xlt }}</p>
     {% endif %}
-    <p class="small text-muted">{% if token_set %}{{ "GitHub is read with the token stored in Settings."|xlt }}{% else %}{{ "GitHub is read without a token: public repositories only, about twenty reports an hour. Add a token in Settings for more."|xlt }}{% endif %}</p>
+    <p class="small text-muted">{% if token_set %}{{ "GitHub is read with the token stored in Settings."|xlt }}{% else %}{{ "GitHub is read without a token: public repositories only, a limited number of searches and reports an hour, and no comments. Add a token in Settings."|xlt }}{% endif %}</p>
 </div>
-<div class="col-lg-7">
-    <h5>{{ "Reports run"|xlt }}</h5>
-    <div class="table-responsive">
-    <table class="table table-sm small">
-        <thead><tr><th>{{ "Pull request"|xlt }}</th><th>{{ "State"|xlt }}</th><th>{{ "Files"|xlt }}</th><th>{{ "Rules"|xlt }}</th><th>{{ "Run"|xlt }}</th></tr></thead>
-        {% for r in reports %}
-            <tr>
-                <td><a href="{{ self|attr }}?action=pull_request&id={{ r.id|attr_url }}">{{ r.repository|text }}#{{ r.pr_number|text }}</a>
-                    <div class="text-muted">{{ r.title|text }}{% if r.author %} &middot; {{ r.author|text }}{% endif %}</div></td>
-                <td>{{ r.pr_state|xlt }}<div class="sen-hash">{{ r.head_sha|slice(0, 12)|text }}</div></td>
-                <td>{{ r.files_changed|text }}</td>
-                <td>{{ r.rules_found|text }}</td>
-                <td>{{ r.created_at|text }}<div class="text-muted">{{ (users[r.created_by] ?? '')|text }}</div></td>
-            </tr>
-        {% else %}
-            <tr><td colspan="5" class="text-muted">{{ "No reports yet."|xlt }}</td></tr>
-        {% endfor %}
-    </table>
-    </div>
 </div>
+
+<h5>{{ "Reports run"|xlt }}</h5>
+<div class="table-responsive">
+<table class="table table-sm small">
+    <thead><tr><th>{{ "Pull request"|xlt }}</th><th>{{ "State"|xlt }}</th><th>{{ "Files"|xlt }}</th><th>{{ "Rules"|xlt }}</th><th>{{ "Run"|xlt }}</th><th>{{ "Comment"|xlt }}</th></tr></thead>
+    {% for r in reports %}
+        <tr>
+            <td><a href="{{ self|attr }}?action=pull_request&id={{ r.id|attr_url }}">{{ r.repository|text }}#{{ r.pr_number|text }}</a>
+                <div class="text-muted">{{ r.title|text }}{% if r.author %} &middot; {{ r.author|text }}{% endif %}</div></td>
+            <td>{{ r.pr_state|xlt }}<div class="sen-hash">{{ r.head_sha|slice(0, 12)|text }}</div></td>
+            <td>{{ r.files_changed|text }}</td>
+            <td>{{ r.rules_found|text }}</td>
+            <td>{{ r.created_at|text }}<div class="text-muted">{{ (users[r.created_by] ?? '')|text }}</div></td>
+            <td>{% if r.comment_url %}<a href="{{ r.comment_url|attr }}" target="_blank" rel="noopener noreferrer">{{ r.commented_at|slice(0, 10)|text }}</a>{% else %}<span class="text-muted">{{ "not posted"|xlt }}</span>{% endif %}</td>
+        </tr>
+    {% else %}
+        <tr><td colspan="6" class="text-muted">{{ "No reports yet."|xlt }}</td></tr>
+    {% endfor %}
+</table>
 </div>
 {% endblock %}

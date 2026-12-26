@@ -20,7 +20,7 @@ use OpenEMR\Modules\Sentinel\Scan\Scanner\RowValue;
 
 final readonly class PullRequestReportRepository
 {
-    private const LIST_COLUMNS = ['id', 'repository', 'pr_number', 'title', 'author', 'pr_state', 'head_sha', 'files_changed', 'rules_found', 'created_by', 'created_at'];
+    private const LIST_COLUMNS = ['id', 'repository', 'pr_number', 'title', 'author', 'pr_state', 'head_sha', 'files_changed', 'rules_found', 'created_by', 'created_at', 'comment_url', 'commented_by', 'commented_at'];
 
     public function save(PullRequestReview $review, int $userId, \DateTimeImmutable $now): int
     {
@@ -56,6 +56,36 @@ final readonly class PullRequestReportRepository
         return array_map(
             static fn (array $row): array => RowValue::pick($row, self::LIST_COLUMNS),
             RowValue::rows(QueryUtils::fetchRecords('SELECT `' . implode('`, `', self::LIST_COLUMNS) . '` FROM `mod_sentinel_pr_report` ORDER BY `id` DESC LIMIT ' . max(1, $limit))),
+        );
+    }
+
+    /**
+     * The latest report on each of these pull requests, by number.
+     *
+     * @param list<int> $numbers
+     * @return array<int, array<string, ?string>>
+     */
+    public function latestFor(string $repository, array $numbers): array
+    {
+        if ($numbers === []) {
+            return [];
+        }
+        $out = [];
+        $rows = RowValue::rows(QueryUtils::fetchRecords(
+            'SELECT `' . implode('`, `', self::LIST_COLUMNS) . '` FROM `mod_sentinel_pr_report` WHERE `repository` = ? AND `pr_number` IN (' . implode(', ', array_fill(0, count($numbers), '?')) . ') ORDER BY `id`',
+            [$repository, ...$numbers],
+        ));
+        foreach ($rows as $row) {
+            $out[(int) (RowValue::get($row, 'pr_number') ?? '0')] = RowValue::pick($row, self::LIST_COLUMNS);
+        }
+        return $out;
+    }
+
+    public function markCommented(int $id, string $url, int $userId, \DateTimeImmutable $now): void
+    {
+        QueryUtils::sqlStatementThrowException(
+            'UPDATE `mod_sentinel_pr_report` SET `comment_url` = ?, `commented_by` = ?, `commented_at` = ? WHERE `id` = ?',
+            [mb_substr($url, 0, 255), $userId, $now->format('Y-m-d H:i:s'), $id],
         );
     }
 

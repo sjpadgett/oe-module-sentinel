@@ -570,22 +570,34 @@ It reads more than file names:
 
 It shows what to review, not whether the change is safe.
 
-**In OpenEMR**, on the **Pull requests** tab: enter the repository (`openemr/openemr`
-by default) and the pull request number, or paste its link, then **Run report**.
-Sentinel reads the pull request from GitHub over HTTPS, so the site needs no git
-checkout, and checks it against the versions of the rule packs **approved on this
-site** for its enabled modes. The result therefore matches what this site's scans
-watch. Packs of an enabled mode waiting for approval are named on the page and in
-the report as not checked. Each report is kept, with who ran it and the commit it
-checked, and shows its Markdown with a **Copy Markdown** button for a comment on
-the pull request. Running a report needs `review` permission.
+**In OpenEMR**, on the **Pull requests** tab:
 
-The site must be able to reach `api.github.com` and `raw.githubusercontent.com`.
-Without a token GitHub allows 60 requests an hour from one address: a report takes
-two, plus one for every 100 files, and file text does not count. To raise the
-limit or read a private repository, add a fine-grained token with read-only
-access to pull requests and contents under **Settings → Pull request reports**. It
-is stored encrypted.
+- **Find one.** The tab lists open pull requests in the repository
+  (`openemr/openemr` by default) with the label **Status: Needs Informatics
+  Review**, newest activity first, with each one's last report. Change the label,
+  clear it to see every open pull request, or add search words and GitHub
+  qualifiers such as `author:name`. Or run one by number or pasted link.
+- **Run a report.** Sentinel reads the pull request from GitHub over HTTPS, so the
+  site needs no git checkout, and checks it against the versions of the rule packs
+  **approved on this site** for its enabled modes. The result therefore matches
+  what this site's scans watch. Packs of an enabled mode waiting for approval are
+  named on the page and in the report as not checked. Each report is kept, with
+  who ran it and the commit it checked.
+- **Comment it to the pull request.** **Comment report to pull request** posts
+  the report with the GitHub token in Settings. If that token already left a
+  Sentinel report there, that comment is updated rather than adding another. It
+  is refused when the pull request has new commits since the report, so an old
+  report is never posted as current. **Copy Markdown** is there for pasting by
+  hand.
+
+Running a report or commenting needs `review` permission. The site must be able to
+reach `api.github.com` and `raw.githubusercontent.com`. Without a token GitHub
+allows 60 requests an hour and 10 searches a minute from one address: a report
+takes two requests, plus one for every 100 files, and file text does not count.
+Under **Settings → Pull request reports**, add a fine-grained token: read-only
+access to pull requests and contents raises the limits and reads private
+repositories, and write access to pull requests is needed to comment. It is stored
+encrypted.
 
 The other ways below involve no site, database or approval: they use the rule
 packs in this repository as they are.
@@ -653,7 +665,7 @@ to other groups under Administration → ACL.
 | Permission | Allows |
 |---|---|
 | `view` | See the queue, findings, readiness and reports |
-| `review` | Assess, mitigate and accept findings; add controls; record re-tests; run pull request reports |
+| `review` | Assess, mitigate and accept findings; add controls; record re-tests; run pull request reports and post them as comments |
 | `signoff` | Sign off findings and reports, approve rule packs, approve certification, record attestations |
 | `admin` | Change settings; run a scan or the readiness checks on demand; add release manifests and raise pre-upgrade findings |
 

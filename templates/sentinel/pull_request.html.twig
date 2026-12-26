@@ -66,12 +66,32 @@
 {% endfor %}
 <p class="small text-muted">{{ "This lists what to review. It does not say whether the change is safe: a clinical safety officer or certification lead decides that."|xlt }}</p>
 
-<h5 class="mt-4">{{ "Markdown for a pull request comment"|xlt }}</h5>
-<textarea id="sen-pr-markdown" class="form-control form-control-sm sen-hash" rows="12" readonly>{{ r.markdown|text }}</textarea>
-<button type="button" class="btn btn-outline-primary btn-sm mt-2" id="sen-pr-copy">{{ "Copy Markdown"|xlt }}</button>
+<h5 class="mt-4">{{ "Comment on the pull request"|xlt }}</h5>
+{% if r.comment_url %}
+<p class="small"><a href="{{ r.comment_url|attr }}" target="_blank" rel="noopener noreferrer">{{ "Posted"|xlt }} {{ r.commented_at|text }}</a>{% if commented_by %} {{ "by"|xlt }} {{ commented_by|text }}{% endif %}.</p>
+{% endif %}
+{% if perm.review and token_set %}
+<form method="post" action="{{ self|attr }}?action=pr_comment" class="mb-2" id="sen-pr-comment">
+    <input type="hidden" name="csrf_token_form" value="{{ csrf|attr }}">
+    <input type="hidden" name="id" value="{{ r.id|attr }}">
+    <button class="btn btn-primary btn-sm">{{ r.comment_url ? "Post again"|xlt : "Comment report to pull request"|xlt }}</button>
+</form>
+<p class="small text-muted">{{ "Posts the Markdown below with the GitHub token in Settings. If that token already left a Sentinel report on the pull request, that comment is updated instead of adding another. Refused when the pull request has new commits since this report: run it again first."|xlt }}</p>
+{% elseif perm.review %}
+<p class="small text-muted">{{ "To post from here, add a GitHub token with write access to pull requests in Settings. Until then, copy the Markdown below and paste it as a comment."|xlt }}</p>
+{% endif %}
+<textarea id="sen-pr-markdown" class="form-control form-control-sm sen-hash" rows="12" readonly aria-label="{{ "Report as Markdown"|xla }}">{{ r.markdown|text }}</textarea>
+<button type="button" class="btn btn-outline-secondary btn-sm mt-2" id="sen-pr-copy">{{ "Copy Markdown"|xlt }}</button>
 <span id="sen-pr-copied" class="small text-success ml-2 d-none">{{ "Copied"|xlt }}</span>
-<p class="small text-muted mt-1">{{ "Paste it as a comment on the pull request. It starts with a hidden marker, so the GitHub action can update the same comment later."|xlt }}</p>
 <script>
+    var commentForm = document.getElementById('sen-pr-comment');
+    if (commentForm) {
+        commentForm.addEventListener('submit', function (e) {
+            if (!window.confirm({{ "Post this report as a public comment on the pull request?"|xlj }})) {
+                e.preventDefault();
+            }
+        });
+    }
     document.getElementById('sen-pr-copy').addEventListener('click', function () {
         var text = document.getElementById('sen-pr-markdown');
         var done = function () { document.getElementById('sen-pr-copied').classList.remove('d-none'); };

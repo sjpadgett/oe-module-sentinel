@@ -22,6 +22,9 @@ CREATE TABLE `mod_sentinel_pr_report` (
   `markdown` MEDIUMTEXT NOT NULL,
   `created_by` INT NOT NULL,
   `created_at` DATETIME NOT NULL,
+  `comment_url` VARCHAR(255) NOT NULL DEFAULT '' COMMENT 'The pull request comment this report was posted as',
+  `commented_by` INT DEFAULT NULL,
+  `commented_at` DATETIME DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `repository_pr` (`repository`, `pr_number`)
 ) ENGINE=InnoDB COMMENT='Pull request impact reports run from OpenEMR; no patient data';

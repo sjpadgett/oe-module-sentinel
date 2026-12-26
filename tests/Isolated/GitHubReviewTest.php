@@ -41,7 +41,7 @@ final class GitHubReviewTest extends TestCase
     private const HEAD = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
     private const MERGE_BASE = 'cccccccccccccccccccccccccccccccccccccccc';
 
-    /** @var list<array{url: string, headers: list<string>}> */
+    /** @var list<array{method: string, url: string, headers: list<string>, body: string}> */
     private array $requests = [];
 
     public function testAPullRequestIsReadWithRenamesAsARemovalAndAnAddition(): void
@@ -165,6 +165,71 @@ final class GitHubReviewTest extends TestCase
         self::assertStringContainsString('`Fix ?dose? @maintainers`', $review->markdown, 'the title stays inside one code span, where a mention notifies no one');
     }
 
+    public function testTheSearchIsOpenPullRequestsWithTheLabelAndTheTypedTerms(): void
+    {
+        self::assertSame(
+            'repo:openemr/openemr is:pr is:open label:"Status: Needs Informatics Review" author:someone',
+            GitHubClient::searchQuery('openemr/openemr', 'Status: Needs "Informatics" Review', "author:someone\n"),
+        );
+        self::assertSame('repo:openemr/openemr is:pr is:open', GitHubClient::searchQuery('openemr/openemr', ' ', ''));
+    }
+
+    public function testSearchHitsCarryTheirLabels(): void
+    {
+        $http = new MockHttpClient(function (string $method, string $url, array $options): MockResponse {
+            $this->record($url, $options);
+            return new MockResponse(json_encode(['items' => [
+                ['number' => 13795, 'title' => 'LBF statements', 'user' => ['login' => 'tsimonq2'], 'updated_at' => '2026-12-20T10:00:00Z', 'draft' => false, 'labels' => [['name' => 'Status: Needs Informatics Review']]],
+                ['number' => 'not a number'],
+            ]], JSON_THROW_ON_ERROR));
+        });
+        $hits = (new GitHubClient($http))->search('openemr/openemr', 'Status: Needs Informatics Review', '');
+
+        self::assertCount(1, $hits);
+        self::assertSame(13795, $hits[0]->number);
+        self::assertSame(['Status: Needs Informatics Review'], $hits[0]->labels);
+        self::assertSame('tsimonq2', $hits[0]->author);
+        self::assertStringStartsWith('https://api.github.com/search/issues?q=repo%3Aopenemr%2Fopenemr+is%3Apr+is%3Aopen+label%3A%22Status%3A+Needs+Informatics+Review%22', $this->requests[0]['url']);
+    }
+
+    public function testCommentingNeedsAToken(): void
+    {
+        $this->expectException(GitHubException::class);
+        $this->expectExceptionMessage('Commenting needs a GitHub token');
+        (new GitHubClient(new MockHttpClient()))->comment('openemr/openemr', 42, 'report', MarkdownReport::MARKER);
+    }
+
+    public function testAFirstCommentIsPostedEvenWhenSomeoneElseLeftAReport(): void
+    {
+        $url = $this->commenter([
+            ['id' => 5, 'body' => MarkdownReport::MARKER . ' from the action', 'user' => ['login' => 'github-actions[bot]']],
+        ])->comment('openemr/openemr', 42, MarkdownReport::MARKER . ' report', MarkdownReport::MARKER);
+
+        self::assertSame('https://github.com/openemr/openemr/pull/42#issuecomment-1', $url);
+        $write = $this->lastRequest();
+        self::assertSame('POST', $write['method']);
+        self::assertSame('https://api.github.com/repos/openemr/openemr/issues/42/comments', $write['url']);
+        self::assertSame(['body' => MarkdownReport::MARKER . ' report'], json_decode($write['body'], true));
+    }
+
+    public function testTheTokensOwnEarlierReportIsUpdated(): void
+    {
+        $url = $this->commenter([
+            ['id' => 3, 'body' => 'Looks good', 'user' => ['login' => 'sentinel-bot']],
+            ['id' => 7, 'body' => MarkdownReport::MARKER . ' old', 'user' => ['login' => 'sentinel-bot']],
+        ])->comment('openemr/openemr', 42, MarkdownReport::MARKER . ' new', MarkdownReport::MARKER);
+
+        self::assertSame('https://github.com/openemr/openemr/pull/42#issuecomment-7', $url);
+        $write = $this->lastRequest();
+        self::assertSame('PATCH', $write['method']);
+        self::assertSame('https://api.github.com/repos/openemr/openemr/issues/comments/7', $write['url']);
+    }
+
+    public function testTheHeadCommitIsReadForTheStaleCheck(): void
+    {
+        self::assertSame(self::HEAD, $this->client([])->headSha('openemr/openemr', 42));
+    }
+
     /**
      * @param list<array<string, string>> $files      the first page of GitHub's file list
      * @param list<array<string, string>> $secondPage
@@ -195,10 +260,47 @@ final class GitHubReviewTest extends TestCase
     /**
      * @param array<mixed> $options
      */
-    private function record(string $url, array $options): void
+    private function record(string $url, array $options, string $method = 'GET'): void
     {
         $headers = $options['headers'] ?? [];
-        $this->requests[] = ['url' => $url, 'headers' => is_array($headers) ? array_values(array_filter($headers, is_string(...))) : []];
+        $body = $options['body'] ?? '';
+        $this->requests[] = [
+            'method' => $method,
+            'url' => $url,
+            'headers' => is_array($headers) ? array_values(array_filter($headers, is_string(...))) : [],
+            'body' => is_string($body) ? $body : '',
+        ];
+    }
+
+    /**
+     * @return array{method: string, url: string, headers: list<string>, body: string}
+     */
+    private function lastRequest(): array
+    {
+        $last = end($this->requests);
+        self::assertIsArray($last, 'no request was sent');
+        return $last;
+    }
+
+    /**
+     * A GitHub that answers the comment flow: the token's user, one page of comments, and the write.
+     *
+     * @param list<array<string, mixed>> $comments
+     */
+    private function commenter(array $comments): GitHubClient
+    {
+        $http = new MockHttpClient(function (string $method, string $url, array $options) use ($comments): MockResponse {
+            $this->record($url, $options, $method);
+            $json = static fn (array $data, int $code = 200): MockResponse => new MockResponse(json_encode($data, JSON_THROW_ON_ERROR), ['http_code' => $code]);
+            return match (true) {
+                str_ends_with($url, '/user') => $json(['login' => 'sentinel-bot']),
+                $method === 'GET' && str_contains($url, '/issues/42/comments') => $json($comments),
+                $method === 'POST' => $json(['html_url' => 'https://github.com/openemr/openemr/pull/42#issuecomment-1'], 201),
+                $method === 'PATCH' => $json(['html_url' => 'https://github.com/openemr/openemr/pull/42#issuecomment-7']),
+                default => new MockResponse('', ['http_code' => 500]),
+            };
+        });
+        return new GitHubClient($http, 'secret');
     }
 
     /**
