@@ -159,7 +159,12 @@ or a code mapping was clinically right to begin with; that takes a reviewer.
    management plan says otherwise. With US ONC on, decide whether a separate
    certification lead must approve re-tests (on by default) and the maximum
    terminology age (12 months by default). Where OpenEMR has the clinical task
-   list, choose the queue that gets a task for each new finding.
+   list, choose the queue that gets a task for each new finding. Under
+   **Appearance**, pick the theme: follow the OpenEMR theme (the default), light,
+   dark, or match each viewer's device. It applies to every Sentinel page for all
+   users; printed reports are always light. The icon at the top right of every
+   page narrows the page or widens it to the full window, and each browser
+   remembers that choice.
 4. **Permissions.** Under **Administration → ACL**, grant the `sentinel`
    permissions to the right groups (see [Permissions](#permissions)).
    Superusers already hold all four.

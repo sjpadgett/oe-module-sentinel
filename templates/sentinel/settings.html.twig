@@ -87,6 +87,14 @@
     </div>
     {% endif %}
     <p class="small text-muted mt-1">{{ "Public repositories need no token. Without one, GitHub allows 60 requests an hour from this server, enough for about twenty reports. A fine-grained token raises the limit: read-only access to pull requests and contents reads private repositories, and write access to pull requests lets reviewers post reports as comments. It is stored encrypted."|xlt }}</p>
+    <h5 class="mt-4">{{ "Appearance"|xlt }}</h5>
+    <div class="form-row">
+        <div class="col-md-5"><label class="small mb-0" for="sen-theme">{{ "Theme"|xlt }}</label>
+            <select name="theme" id="sen-theme" class="form-control form-control-sm">
+                {% for t in themes %}<option value="{{ t.value|attr }}"{{ t.value == theme ? ' selected' : '' }}>{{ t.label|xlt }}</option>{% endfor %}
+            </select></div>
+    </div>
+    <p class="small text-muted mt-1">{{ "Applies to every Sentinel page for all users. Printed reports are always light. The icon beside the version at the top narrows or widens the page, and each browser remembers its own choice."|xlt }}</p>
     {% if can_admin %}<button class="btn btn-primary btn-sm mt-2">{{ "Save"|xlt }}</button>{% else %}<p class="text-muted">{{ "Only Sentinel administrators can change settings."|xlt }}</p>{% endif %}
 </form>
 {% endblock %}

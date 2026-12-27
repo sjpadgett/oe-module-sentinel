@@ -26,6 +26,7 @@ use OpenEMR\Modules\Sentinel\Domain\Likelihood;
 use OpenEMR\Modules\Sentinel\Domain\ModeId;
 use OpenEMR\Modules\Sentinel\Domain\ScanTrigger;
 use OpenEMR\Modules\Sentinel\Domain\Severity;
+use OpenEMR\Modules\Sentinel\Domain\Theme;
 use OpenEMR\Modules\Sentinel\Integration\TaskBridge;
 use OpenEMR\Modules\Sentinel\Modes\Readiness\CheckMethod;
 use OpenEMR\Modules\Sentinel\Modes\Readiness\CheckStatus;
@@ -43,6 +44,7 @@ use OpenEMR\Modules\Sentinel\Review\GitHubClient;
 use OpenEMR\Modules\Sentinel\Review\GitHubException;
 use OpenEMR\Modules\Sentinel\Review\MarkdownReport;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\RowValue;
+use OpenEMR\Modules\Sentinel\Settings\SettingsRepository;
 use OpenEMR\Modules\Sentinel\Upgrade\ManifestException;
 use OpenEMR\Modules\Sentinel\Upgrade\ManifestStore;
 use OpenEMR\Modules\Sentinel\Workflow\Finding;
@@ -914,6 +916,7 @@ final readonly class SentinelController
             'task_queues' => $this->taskQueues(),
             'task_queue' => $s->get(TaskBridge::QUEUE_SETTING) ?? '',
             'github_token_set' => ($s->get(Container::GITHUB_TOKEN_SETTING) ?? '') !== '',
+            'themes' => Theme::cases(),
             'messages' => $messages,
             'can_admin' => $this->can('admin'),
         ], 'settings');
@@ -961,6 +964,10 @@ final readonly class SentinelController
             }
         }
         $s->set('onc_dual_signoff', $request->request->getBoolean('onc_dual_signoff') ? '1' : '0');
+        $theme = Theme::tryFrom($request->request->getString('theme'));
+        if ($theme !== null) {
+            $s->set(SettingsRepository::THEME_SETTING, $theme->value);
+        }
         $token = trim($request->request->getString('github_token'));
         if ($request->request->getBoolean('github_token_remove')) {
             $this->c->setGitHubToken('');
@@ -993,6 +1000,7 @@ final readonly class SentinelController
             'csrf' => CsrfUtils::collectCsrfToken($this->session),
             'version' => $this->c->openemrVersion(),
             'enabled_modes' => array_map(static fn (ModeId $m): string => $m->label(), $this->c->settings()->enabledModes()),
+            'theme' => $this->c->settings()->theme()->value,
             'perm' => [
                 'review' => $this->can('review'),
                 'signoff' => $this->can('signoff'),

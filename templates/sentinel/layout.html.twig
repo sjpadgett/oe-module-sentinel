@@ -8,8 +8,29 @@
  # @license   https://github.com/openemr/openemr/blob/master/LICENSE GNU General Public License 3
  #}
 <!DOCTYPE html>
-<html>
+<html data-sen-theme="{{ (theme ?? 'openemr')|attr }}">
 <head>
+    <script>
+        (function () {
+            var root = document.documentElement;
+            var query = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+            function apply() {
+                var theme = root.getAttribute('data-sen-theme');
+                if (theme === 'device') {
+                    theme = query !== null && query.matches ? 'dark' : 'light';
+                }
+                if (theme === 'light' || theme === 'dark') {
+                    root.setAttribute('data-sen-look', theme);
+                } else {
+                    root.removeAttribute('data-sen-look');
+                }
+            }
+            apply();
+            if (query !== null && query.addEventListener) {
+                query.addEventListener('change', apply);
+            }
+        })();
+    </script>
     <title>{{ "Clinical Safety Sentinel"|xlt }}</title>
     {{ setupHeader() }}
     <style>
@@ -21,13 +42,91 @@
         .sen-diff td { font-family: monospace; font-size: .85rem; word-break: break-word; }
         .sen-changed td { background:#fff3c4; font-weight:700; }
         .sen-hash { font-family: monospace; font-size: .75rem; }
+        .sen-width { border: 0; background: none; color: inherit; opacity: .65; padding: 0 .25rem; }
+        .sen-width:hover, .sen-width:focus { opacity: 1; }
+
+        html[data-sen-look="light"] {
+            color-scheme: light;
+            --sen-bg: #ffffff; --sen-fg: #1d2433; --sen-muted: #5f6b7a; --sen-link: #0b5cad;
+            --sen-surface: #f6f8fa; --sen-surface-2: #eef1f5; --sen-hover: #f1f4f8; --sen-border: #d5dbe3;
+            --sen-input: #ffffff; --sen-input-border: #b9c2cd; --sen-placeholder: #8a94a0;
+            --sen-ok: #1e7b46; --sen-bad: #b42318; --sen-warn: #a15c07; --sen-code: #b0306a;
+            --sen-badge: #6c757d; --sen-badge-fg: #ffffff;
+            --sen-alert-warn: #fff8e1; --sen-alert-warn-b: #f0d78c; --sen-alert-warn-fg: #6b4e00;
+            --sen-alert-ok: #e9f7ef; --sen-alert-ok-b: #a8dcbc; --sen-alert-ok-fg: #155f35;
+            --sen-alert-bad: #fdecea; --sen-alert-bad-b: #f2b8b2; --sen-alert-bad-fg: #8a1c13;
+            --sen-alert-info: #e8f4fb; --sen-alert-info-b: #a9d4ee; --sen-alert-info-fg: #0f4c71;
+            --sen-btn: #e9edf2; --sen-btn-fg: #1d2433; --sen-btn-border: #b9c2cd;
+        }
+        html[data-sen-look="dark"] {
+            color-scheme: dark;
+            --sen-bg: #161b22; --sen-fg: #d6dde6; --sen-muted: #9aa5b1; --sen-link: #79b8ff;
+            --sen-surface: #1c222b; --sen-surface-2: #232a34; --sen-hover: #1f2630; --sen-border: #30363d;
+            --sen-input: #0d1117; --sen-input-border: #3d444d; --sen-placeholder: #6e7781;
+            --sen-ok: #56d364; --sen-bad: #ff7b72; --sen-warn: #e3b341; --sen-code: #ff9bce;
+            --sen-badge: #3d444d; --sen-badge-fg: #e6edf3;
+            --sen-alert-warn: #3a2f12; --sen-alert-warn-b: #6b5417; --sen-alert-warn-fg: #f2d38a;
+            --sen-alert-ok: #12301d; --sen-alert-ok-b: #1f5a33; --sen-alert-ok-fg: #9be3b0;
+            --sen-alert-bad: #3b1618; --sen-alert-bad-b: #6e2a2d; --sen-alert-bad-fg: #ffb3ad;
+            --sen-alert-info: #10293a; --sen-alert-info-b: #1d4e6b; --sen-alert-info-fg: #9fd3f5;
+            --sen-btn: #2a313b; --sen-btn-fg: #e6edf3; --sen-btn-border: #4a525c;
+        }
+        html[data-sen-look] body { background: var(--sen-bg); color: var(--sen-fg); }
+        html[data-sen-look] h1, html[data-sen-look] h2, html[data-sen-look] h3, html[data-sen-look] h4, html[data-sen-look] h5, html[data-sen-look] h6 { color: var(--sen-fg); }
+        html[data-sen-look] a { color: var(--sen-link); }
+        html[data-sen-look] .btn-primary, html[data-sen-look] .btn-primary:hover { color: #fff; }
+        html[data-sen-look] .text-muted { color: var(--sen-muted) !important; }
+        html[data-sen-look] .text-success, html[data-sen-look] .sen-status-met, html[data-sen-look] .sen-op-ok { color: var(--sen-ok) !important; }
+        html[data-sen-look] .text-danger, html[data-sen-look] .sen-status-gap, html[data-sen-look] .sen-op-breach { color: var(--sen-bad) !important; }
+        html[data-sen-look] .text-warning, html[data-sen-look] .sen-status-partial, html[data-sen-look] .sen-op-unavailable { color: var(--sen-warn) !important; }
+        html[data-sen-look] .sen-status-not_checked, html[data-sen-look] .sen-op-not_used { color: var(--sen-muted); }
+        html[data-sen-look] .table { color: var(--sen-fg); background: transparent; }
+        html[data-sen-look] .table th, html[data-sen-look] .table td, html[data-sen-look] .table thead th, html[data-sen-look] .table-bordered { border-color: var(--sen-border); }
+        html[data-sen-look] .table-hover tbody tr:hover { background: var(--sen-hover); color: var(--sen-fg); }
+        html[data-sen-look] .table-active, html[data-sen-look] .table-active > td, html[data-sen-look] .table-active > th { background: var(--sen-surface-2); }
+        html[data-sen-look] .card, html[data-sen-look] .bg-light, html[data-sen-look] .list-group-item { background: var(--sen-surface) !important; border-color: var(--sen-border); color: var(--sen-fg); }
+        html[data-sen-look] .card-header, html[data-sen-look] .card-footer { background: var(--sen-surface-2); border-color: var(--sen-border); color: var(--sen-fg); }
+        html[data-sen-look] .nav-tabs { border-color: var(--sen-border); }
+        html[data-sen-look] .nav-tabs .nav-link { color: var(--sen-muted); background: transparent; }
+        html[data-sen-look] .nav-tabs .nav-link:hover { border-color: var(--sen-border); color: var(--sen-fg); }
+        html[data-sen-look] .nav-tabs .nav-link.active { background: var(--sen-bg); border-color: var(--sen-border) var(--sen-border) var(--sen-bg); color: var(--sen-fg); }
+        html[data-sen-look] .form-control, html[data-sen-look] .custom-select { background: var(--sen-input); border-color: var(--sen-input-border); color: var(--sen-fg); }
+        html[data-sen-look] .form-control:focus { background: var(--sen-input); color: var(--sen-fg); }
+        html[data-sen-look] .form-control::placeholder { color: var(--sen-placeholder); }
+        html[data-sen-look] .form-control:disabled, html[data-sen-look] .form-control[readonly] { background: var(--sen-surface); }
+        html[data-sen-look] .alert-warning { background: var(--sen-alert-warn); border-color: var(--sen-alert-warn-b); color: var(--sen-alert-warn-fg); }
+        html[data-sen-look] .alert-success { background: var(--sen-alert-ok); border-color: var(--sen-alert-ok-b); color: var(--sen-alert-ok-fg); }
+        html[data-sen-look] .alert-danger { background: var(--sen-alert-bad); border-color: var(--sen-alert-bad-b); color: var(--sen-alert-bad-fg); }
+        html[data-sen-look] .alert-info { background: var(--sen-alert-info); border-color: var(--sen-alert-info-b); color: var(--sen-alert-info-fg); }
+        html[data-sen-look] .badge-light, html[data-sen-look] .badge-secondary { background: var(--sen-badge); color: var(--sen-badge-fg); }
+        html[data-sen-look] .btn-secondary, html[data-sen-look] .btn-light { background: var(--sen-btn); border-color: var(--sen-btn-border); color: var(--sen-btn-fg); }
+        html[data-sen-look] .btn-outline-secondary { color: var(--sen-fg); border-color: var(--sen-btn-border); background: transparent; }
+        html[data-sen-look] .btn-outline-secondary:hover, html[data-sen-look] .btn-secondary:hover, html[data-sen-look] .btn-light:hover { background: var(--sen-surface-2); color: var(--sen-fg); }
+        html[data-sen-look] .btn-outline-primary { color: var(--sen-link); border-color: var(--sen-link); background: transparent; }
+        html[data-sen-look] .btn-outline-primary:hover { background: var(--sen-link); color: var(--sen-bg); }
+        html[data-sen-look] code { color: var(--sen-code); }
+        html[data-sen-look] pre, html[data-sen-look] textarea { background: var(--sen-input); color: var(--sen-fg); }
+        html[data-sen-look] hr { border-color: var(--sen-border); }
+        html[data-sen-look] .close { color: var(--sen-fg); }
     </style>
 </head>
 <body class="body_top">
-<div class="container-fluid mt-3 mb-5">
+<div id="sen-page" class="container-fluid mt-3 mb-5">
+    <script>
+        (function () {
+            var narrow = false;
+            try { narrow = window.localStorage.getItem('sentinel.width') === 'narrow'; } catch (e) { narrow = false; }
+            if (narrow) {
+                document.getElementById('sen-page').className = 'container mt-3 mb-5';
+            }
+        })();
+    </script>
     <div class="d-flex justify-content-between align-items-baseline">
         <h2 class="mb-0">{{ "Clinical Safety Sentinel"|xlt }}</h2>
-        <small class="text-muted">{{ "Modes"|xlt }}: {{ enabled_modes|join(", ")|text }} &middot; OpenEMR {{ version|text }}</small>
+        <div class="d-flex align-items-baseline">
+            <small class="text-muted">{{ "Modes"|xlt }}: {{ enabled_modes|join(", ")|text }} &middot; OpenEMR {{ version|text }}</small>
+            <button type="button" id="sen-width" class="sen-width ml-2" data-narrow-title="{{ "Use the full width"|xla }}" data-wide-title="{{ "Narrow the page"|xla }}"><i class="fa fa-fw" aria-hidden="true"></i></button>
+        </div>
     </div>
     <ul class="nav nav-tabs mt-2 mb-3">
         {% for key, label in {"overview": "Overview", "findings": "Review queue", "readiness": "Readiness", "rules": "Rule packs", "surveillance": "Surveillance", "scans": "Scans", "upgrades": "Upgrades", "pull_requests": "Pull requests","reports": "Reports", "settings": "Settings"} %}
@@ -39,5 +138,26 @@
     {% endif %}
     {% block content %}{% endblock %}
 </div>
+<script>
+    (function () {
+        var page = document.getElementById('sen-page');
+        var button = document.getElementById('sen-width');
+        var icon = button.querySelector('i');
+        function show() {
+            var narrow = page.classList.contains('container');
+            icon.className = 'fa fa-fw ' + (narrow ? 'fa-expand' : 'fa-compress');
+            button.title = narrow ? button.getAttribute('data-narrow-title') : button.getAttribute('data-wide-title');
+            button.setAttribute('aria-label', button.title);
+        }
+        button.addEventListener('click', function () {
+            var narrow = !page.classList.contains('container');
+            page.classList.toggle('container', narrow);
+            page.classList.toggle('container-fluid', !narrow);
+            try { window.localStorage.setItem('sentinel.width', narrow ? 'narrow' : 'wide'); } catch (e) { /* the choice lasts for this page only */ }
+            show();
+        });
+        show();
+    })();
+</script>
 </body>
 </html>

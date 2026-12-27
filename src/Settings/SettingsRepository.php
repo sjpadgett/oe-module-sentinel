@@ -16,10 +16,13 @@ namespace OpenEMR\Modules\Sentinel\Settings;
 
 use OpenEMR\Common\Database\QueryUtils;
 use OpenEMR\Modules\Sentinel\Domain\ModeId;
+use OpenEMR\Modules\Sentinel\Domain\Theme;
 use OpenEMR\Modules\Sentinel\Scan\Scanner\RowValue;
 
 final class SettingsRepository
 {
+    public const THEME_SETTING = 'theme';
+
     public const DEFAULT_DUE_DAYS = ['high' => 1, 'medium' => 7, 'low' => 30];
 
     public function get(string $name): ?string
@@ -107,5 +110,13 @@ final class SettingsRepository
     {
         $value = $this->get('onc_terminology_max_age_months');
         return $value !== null && ctype_digit($value) && (int) $value > 0 ? (int) $value : 12;
+    }
+
+    /**
+     * The colour theme for the Sentinel pages; the OpenEMR theme until one is chosen.
+     */
+    public function theme(): Theme
+    {
+        return Theme::fromSetting($this->get(self::THEME_SETTING));
     }
 }
